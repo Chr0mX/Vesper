@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export type TlsMode = 'none' | 'local-ca' | 'files';
 export type KeyProviderKind = 'auto' | 'file' | 'dpapi' | 'env';
@@ -22,9 +23,9 @@ export interface VesperConfig {
   };
   server: {
     host: string;
-    httpPort: number;
-    httpsPort: number;
-    /** Public HTTPS origin used for install links, e.g. https://vesper.example.com:8443. Empty = derive from the request. */
+    /** One TCP port for both HTTPS (the app) and plain HTTP (the device trust page, CA download and a redirect). */
+    port: number;
+    /** Public HTTPS origin used for install links, e.g. https://vesper.example.com. Empty = derive from the request. */
     publicBaseUrl: string;
     trustProxy: boolean;
   };
@@ -62,7 +63,11 @@ export interface VesperConfig {
   };
 }
 
-const DEFAULT_DATA_DIR = process.env.VESPER_DATA_DIR || path.resolve(process.cwd(), 'data');
+export const DEFAULT_PORT = 1738;
+/** The repository root: this file is server/src/config.ts or server/dist/config.js. */
+export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+/** Data lives in <repository>/data unless VESPER_DATA_DIR says otherwise; .gitignore excludes it. */
+const DEFAULT_DATA_DIR = process.env.VESPER_DATA_DIR || path.join(REPO_ROOT, 'data');
 
 export function defaultConfig(dataDir = DEFAULT_DATA_DIR): VesperConfig {
   return {
@@ -71,7 +76,7 @@ export function defaultConfig(dataDir = DEFAULT_DATA_DIR): VesperConfig {
       uploads: '', ipas: '', signed: '', certificates: '', profiles: '', tweaks: '',
       temp: '', database: '', logs: '', backups: '', secrets: '',
     },
-    server: { host: '0.0.0.0', httpPort: 8080, httpsPort: 8443, publicBaseUrl: '', trustProxy: false },
+    server: { host: '0.0.0.0', port: DEFAULT_PORT, publicBaseUrl: '', trustProxy: false },
     tls: { mode: 'local-ca', certFile: '', keyFile: '', extraNames: [] },
     security: { keyProvider: 'auto', sessionIdleDays: 7, sessionMaxDays: 30, loginMaxFailures: 5, loginLockMinutes: 15 },
     limits: { maxUploadMB: 4096, maxExtractedMB: 12288, maxArchiveEntries: 200000, chunkSizeMB: 8, jobConcurrency: 2, jobTimeoutMinutes: 30 },
@@ -114,9 +119,7 @@ export function configFilePath(): string {
 export function validateConfig(cfg: VesperConfig): string[] {
   const errors: string[] = [];
   const port = (p: number) => Number.isInteger(p) && p > 0 && p < 65536;
-  if (!port(cfg.server.httpPort)) errors.push('server.httpPort must be 1-65535');
-  if (!port(cfg.server.httpsPort)) errors.push('server.httpsPort must be 1-65535');
-  if (cfg.tls.mode !== 'none' && cfg.server.httpPort === cfg.server.httpsPort) errors.push('HTTP and HTTPS ports must differ');
+  if (!port(cfg.server.port)) errors.push('server.port must be 1-65535');
   if (!['none', 'local-ca', 'files'].includes(cfg.tls.mode)) errors.push('tls.mode must be none, local-ca or files');
   if (cfg.tls.mode === 'files' && (!cfg.tls.certFile || !cfg.tls.keyFile)) errors.push('tls.certFile and tls.keyFile are required when tls.mode is files');
   if (cfg.server.publicBaseUrl && !/^https:\/\/[^/]+$/.test(cfg.server.publicBaseUrl.replace(/\/$/, ''))) {
@@ -135,8 +138,7 @@ export function loadConfig(file = configFilePath()): VesperConfig {
     if (typeof raw.dataDir === 'string' && raw.dataDir) cfg.dataDir = raw.dataDir;
     cfg = deepMerge(cfg, raw);
   }
-  if (process.env.VESPER_HTTP_PORT) cfg.server.httpPort = Number(process.env.VESPER_HTTP_PORT);
-  if (process.env.VESPER_HTTPS_PORT) cfg.server.httpsPort = Number(process.env.VESPER_HTTPS_PORT);
+  if (process.env.VESPER_PORT) cfg.server.port = Number(process.env.VESPER_PORT);
   if (process.env.VESPER_TLS_MODE) cfg.tls.mode = process.env.VESPER_TLS_MODE as TlsMode;
   const resolved = resolvePaths(cfg);
   const errors = validateConfig(resolved);
@@ -149,6 +151,27 @@ export function saveConfig(cfg: VesperConfig, file = configFilePath()): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(cfg, null, 2));
+  fs.renameSync(tmp, file);
+}
+
+/**
+ * Changes only server.port in the configuration file, keeping every other value as written.
+ * Creates the file with the defaults when there is none.
+ */
+export function setConfiguredPort(port: number, file = configFilePath()): void {
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('The port must be a whole number from 1 to 65535');
+  let raw: Record<string, any> = {};
+  if (fs.existsSync(file)) raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+  else {
+    raw = defaultConfig() as unknown as Record<string, any>;
+    delete raw.dataDir;
+  }
+  raw.server = { ...(raw.server ?? {}), port };
+  delete raw.server.httpPort;
+  delete raw.server.httpsPort;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(raw, null, 2) + '\n');
   fs.renameSync(tmp, file);
 }
 

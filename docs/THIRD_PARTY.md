@@ -34,6 +34,7 @@ Direct dependencies, with the license each package declares (from the installed 
 | node-forge | 1.4.4 | (BSD-3-Clause OR GPL-2.0) |
 | plist | 3.1.1 | MIT |
 | react | 19.3.1 | MIT |
+| @fontsource-variable/plus-jakarta-sans | 5.3.1 | OFL-1.1 (the Plus Jakarta Sans font files, bundled into the web app) |
 | react-dom | 19.3.1 | MIT |
 | web-push | 3.6.7 | MPL-2.0 |
 | ws | 8.23.1 | MIT |

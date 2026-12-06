@@ -44,6 +44,21 @@ On first start Vesper creates a local CA and a server certificate for the PC's n
 - **Domain setups:** a domain with a public certificate (`tls.mode = files`) and a reverse proxy are supported through configuration.
 - **Why:** service workers, home-screen install, push and `itms-services` installs all need trusted HTTPS (§2.3.1). Most home setups have no domain.
 
+### One port for HTTPS and plain HTTP
+
+The server listens on one TCP port, 1738 by default. Each connection is handed to the HTTPS or the HTTP server by its first byte: a TLS connection opens with a handshake record (`0x16`). Plain HTTP serves only the device trust page, the CA download and a redirect to HTTPS.
+
+- **Why:** one address to remember, one firewall rule, and a device can open `http://pc:1738/trust` before it trusts the CA.
+- **Detail:** TLS reads from the socket's native handle, so the first bytes are passed to it through a small relay stream, and the client address is copied onto the TLS socket for logs, audit and lockouts.
+- **Port changes:** an administrator can move the port while Vesper runs. The new port is bound before the old one closes; the value is saved to the configuration file. The firewall rule is updated when Vesper has administrator rights, otherwise by `start.bat`.
+
+### Data in the repository folder
+
+All data lives in `<repository>/data`, which `.gitignore` excludes. Nothing is written to `C:\ProgramData` and no machine environment variable is set.
+
+- **Why:** one folder holds the program and its data, which makes moving, backing up and removing an installation obvious.
+- **Risk:** `git clean -x` would delete the data; the README warns about it. `cleanup-old.bat` moves or removes data that older versions left in `C:\ProgramData\Vesper`.
+
 ### PWA without a framework router or service-worker library
 
 The app uses a small history router and a service worker generated at build time.

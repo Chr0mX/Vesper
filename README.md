@@ -1,6 +1,6 @@
 # Vesper
 
-<img src="docs/brand/vesper-icon-1024.png" alt="Vesper icon" width="96">
+<img src="docs/brand/vesper-tile.svg" alt="Vesper icon" width="96">
 
 Vesper is a self-hosted, multi-user platform for signing iOS apps (IPA files). It runs on a Windows 11 PC, and you use it from an iPhone or iPad through an installable web app (PWA).
 
@@ -10,12 +10,13 @@ Version 0.1.0, on the branch `feature/platform-v1`. The server and the web app a
 
 | Area | Status |
 |---|---|
-| Server, accounts, roles, credentials, IPA library, uploads, jobs, tweak injection (.deb and .dylib), backups | Automated tests pass (32, plus one optional comparison against zsign). |
+| Server, accounts, roles, credentials, IPA library, uploads, jobs, tweak injection (.deb and .dylib), backups | Automated tests pass (34, plus one optional comparison against zsign). |
 | Signing engine | Output is checked against zsign's when a zsign binary is available. Not yet installed and launched on a device. |
 | Web app | Every page was run in Chromium at phone and desktop sizes, in light and dark mode. Not yet run in Safari on an iPhone. |
 | Apple ID sign-in and provisioning, remote Anisette | Implemented from AltSign, icloud-auth and omnisette, but never run against Apple's servers. |
 | Local Anisette on Windows | Not available. It is reported as unsupported. Use a remote Anisette v3 server, or run anisette-v3-server yourself. |
 | Windows scripts | Written for Windows PowerShell 5.1, not yet run on Windows. |
+| One port for HTTPS and HTTP, live port change | Tested here with real connections, including a move while running. |
 | Push notifications, over-the-air installation | Implemented, not yet tested on a device. |
 
 ## Requirements
@@ -27,63 +28,65 @@ Version 0.1.0, on the branch `feature/platform-v1`. The server and the web app a
 
 ## Install on Windows
 
-Open **Windows PowerShell as administrator**, then:
+Clone the repository anywhere you like, for example `C:\Vesper`:
 
 ```powershell
-git clone https://github.com/Chr0mX/Vesper.git C:\Vesper\app
+git clone https://github.com/Chr0mX/Vesper.git C:\Vesper
 ```
 
 ```powershell
-cd C:\Vesper\app
+cd C:\Vesper
 ```
 
 ```powershell
 git checkout feature/platform-v1
 ```
 
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\windows\install.ps1 -StartAtBoot -OpenFirewall
-```
+Then double-click **`start.bat`** in that folder. The first time, Windows asks for administrator rights once, and the installation runs in its own window:
 
-Or skip the last command and double-click **`start.bat`** in `C:\Vesper\app` instead; see "Start with start.bat" below.
+1. It installs the dependencies and builds the server and the web app.
+2. It creates the data folder **`data`** inside the repository folder, and limits access to SYSTEM, Administrators and you. `.gitignore` excludes it, so git never sees keys, uploads or the database.
+3. It writes the configuration file `data\vesper.config.json`.
+4. It opens the port on private networks in Windows Defender Firewall.
 
-What `install.ps1` does:
-
-1. Installs the dependencies and builds the server and the web app.
-2. Creates the data folder, `C:\ProgramData\Vesper` by default, and limits access to SYSTEM, Administrators and you.
-3. Writes the configuration file into the data folder.
-4. With `-StartAtBoot`, registers a background task that starts Vesper at boot and restarts it after a crash.
-5. With `-OpenFirewall`, opens the two ports on private networks.
+After that, `start.bat` starts Vesper and opens it in the browser. It runs in the `start.bat` window; close that window or press Ctrl+C to stop it.
 
 Options:
 
-| Option | Default | Meaning |
-|---|---|---|
-| `-DataDir D:\Vesper` | `C:\ProgramData\Vesper` | Where all data, keys, the database, uploads, logs and backups live. |
-| `-HttpsPort 8443` | 8443 | The address of the app. |
-| `-HttpPort 8080` | 8080 | Serves only the device trust page and the CA download, and redirects to HTTPS. |
-| `-StartAtBoot` | off | Registers the background task (`register-task.ps1`). |
-| `-OpenFirewall` | off | Adds the firewall rules (`firewall.ps1`). |
+| Command | Meaning |
+|---|---|
+| `start.bat -Port 2000` | Use another port and save it. The default is **1738**. |
+| `start.bat -Install` | Rebuild, for example after `git pull`. |
+| `start.bat -NoBrowser` | Start without opening the browser. |
 
-### Start with start.bat
+Do not run `git clean -x` in the repository folder: it deletes ignored files, which includes the `data` folder.
 
-Double-click `start.bat` in the repository folder. It:
+### The port
 
-1. Installs Vesper the first time, the same as `install.ps1 -OpenFirewall` without the background task. Windows asks for administrator rights once, and the installation runs in its own window.
-2. Starts the background task if one is registered. Otherwise it runs Vesper in its own window; close that window or press Ctrl+C to stop it.
-3. Opens Vesper in the browser once the server answers.
+One port serves everything: the app over HTTPS, and the device trust page and CA download over plain HTTP. Vesper tells the two apart by the first byte of each connection. The default is **1738**:
 
-After `git pull`, run `start.bat -Install` once to rebuild. `start.bat -NoBrowser` starts Vesper without opening the browser.
+- App: `https://<pc-address>:1738/`
+- Device trust page: `http://<pc-address>:1738/trust`
 
-To run it in a window from PowerShell instead, and stop it with Ctrl+C:
+Change it at any time:
 
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\windows\run.ps1
-```
+- **While Vesper runs:** **System settings → Port**. Vesper moves to the new port at once, saves it, and updates the firewall rule when it has administrator rights (the background task has them). Otherwise run `start.bat` once; it updates the rule.
+- **Before starting:** `start.bat -Port <number>`.
+
+A home-screen app on an iPhone belongs to its address. After a port change, open the new address in Safari, add it to the home screen again, and turn notifications on again.
+
+### Moving from an older version
+
+Versions before this one kept their data in `C:\ProgramData\Vesper`, set a machine variable `VESPER_DATA_DIR`, and used ports 8080 and 8443. `start.bat` warns when it finds them. Double-click **`cleanup-old.bat`** to deal with them. It asks before changing anything:
+
+- **Old data folder:** move it into `<repository>\data` (users, credentials, IPAs and the master key are kept), delete it, or keep it.
+- **Machine variable:** removed.
+- **Old background task:** removed, then registered again for this folder.
+- **Old firewall rules:** replaced by one rule for the current port.
 
 ## First start
 
-1. On the PC, open `https://localhost:8443/`. The browser warns about the certificate until the PC trusts the Vesper CA; see "Trust on computers" below.
+1. On the PC, open `https://localhost:1738/`. The browser warns about the certificate until the PC trusts the Vesper CA; see "Trust on computers" below.
 2. Create the administrator account.
 3. Vesper shows a **recovery key** once. Store it in a password manager or print it. You need it to restore backups on another machine, or if the Windows key store is lost.
 
@@ -91,17 +94,17 @@ powershell -ExecutionPolicy Bypass -File scripts\windows\run.ps1
 
 Vesper creates its own certificate authority (CA). Each device has to trust it once. Without that, Safari will not install the app, run it offline, show notifications, or install signed apps.
 
-1. Find the PC's address. Vesper prints it at start, and it is also in `<data folder>\logs\server.log`.
-2. In Safari on the device, open `http://<pc-address>:8080/trust`.
+1. Find the PC's address. Vesper prints it at start, and it is also in `data\logs\server.log`.
+2. In Safari on the device, open `http://<pc-address>:1738/trust`.
 3. Tap **Download the configuration profile**.
 4. Open **Settings → General → VPN & Device Management**, select **Vesper HTTPS trust**, and install it.
 5. Open **Settings → General → About → Certificate Trust Settings**, and turn on full trust for **Vesper Local CA**.
 6. Before trusting it, compare the fingerprint on the trust page with the one under **Settings → This device and the server** in Vesper on the PC.
-7. Open `https://<pc-address>:8443/` in Safari and sign in.
+7. Open `https://<pc-address>:1738/` in Safari and sign in.
 8. Tap **Share → Add to Home Screen**. Open Vesper from the home screen from now on.
 9. In Vesper, go to **More → Settings → Notifications on this device** and turn notifications on. iOS only allows this in the home-screen app.
 
-**Trust on computers.** Download `http://<pc-address>:8080/ca/vesper-ca.cer` and add it to the trusted root store:
+**Trust on computers.** Download `http://<pc-address>:1738/ca/vesper-ca.cer` and add it to the trusted root store:
 
 - On Windows: double-click the file, choose **Install Certificate → Local Machine**, and place it in **Trusted Root Certification Authorities**.
 - On a Mac: add it in Keychain Access and set it to **Always Trust**.
@@ -118,21 +121,27 @@ Administrators can upload shared credentials and assign them to users. Users can
 
 ## Network and HTTPS options
 
-These settings live in `<data folder>\vesper.config.json`. Restart Vesper after editing it.
+These settings live in `data\vesper.config.json`. Restart Vesper after editing it; the port can also be changed while it runs (see "The port").
 
 - **LAN with the local CA.** This is the default. To give the server certificate more names, add them to `tls.extraNames`, for example `["vesper.lan"]`.
-- **Domain with a public certificate.** Set the following, and point the certificate tool's renewal hook at a restart of the `Vesper` task:
+- **Domain with a public certificate.** Set the following, and point the certificate tool's renewal hook at a restart of Vesper:
   - `"tls": { "mode": "files", "certFile": "...", "keyFile": "..." }`, with PEM files from your ACME client. A DNS challenge needs no open port.
   - `server.publicBaseUrl`, for example `"https://vesper.example.com"`.
 - **Behind a reverse proxy.** Set `server.trustProxy` to `true`, and set `server.publicBaseUrl` to the proxy's address.
 
 Only the `files` certificate mode needs a restart after renewal; files mode reads the certificate only at start. A local-CA certificate reissued from **System settings** is used immediately.
 
-The firewall rules allow the two ports on **Private** networks only. Set your network to Private in **Settings → Network & internet**. Do not forward these ports from the internet unless you deliberately put Vesper behind a domain and a hardened proxy.
+The firewall rule allows the port on **Private** networks only. Set your network to Private in **Settings → Network & internet**. Do not forward the port from the internet unless you deliberately put Vesper behind a domain and a hardened proxy.
 
 ## Running in the background
 
-`register-task.ps1` registers a Task Scheduler task named **Vesper**. It runs `node.exe` as SYSTEM at boot, restarts it every minute after a crash, and writes `<data folder>\logs\server.log`, rotated at 10 MB.
+To run Vesper at boot, without a window, register the background task once from an elevated PowerShell in the repository folder:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\windows\register-task.ps1
+```
+
+The task is named **Vesper**. It runs `node.exe` as SYSTEM at boot, restarts it every minute after a crash, and writes `data\logs\server.log`, rotated at 10 MB. From then on, `start.bat` starts the task instead of running Vesper in its window.
 
 Start, stop and check the task:
 
@@ -157,18 +166,14 @@ powershell -ExecutionPolicy Bypass -File scripts\windows\unregister-task.ps1
 ## Updating
 
 ```powershell
-cd C:\Vesper\app
+cd C:\Vesper
 ```
 
 ```powershell
 git pull
 ```
 
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\windows\install.ps1
-```
-
-`install.ps1` stops the task if it is running, rebuilds, keeps the data and configuration, and starts the task again.
+Then run `start.bat -Install`. It stops the task if it is running, rebuilds, keeps the data and configuration, and starts Vesper again.
 
 ## Backups and recovery
 
@@ -178,7 +183,7 @@ powershell -ExecutionPolicy Bypass -File scripts\windows\install.ps1
 - They contain the database, credentials, tweaks and settings, and optionally the IPA library.
 - Verifying a backup decrypts it and checks the database snapshot. It restores nothing.
 
-Command-line tools, for use while Vesper is stopped. Run them from `C:\Vesper\app\server` with `VESPER_DATA_DIR` set; the install script sets it for the machine.
+Command-line tools, for use while Vesper is stopped. Run them from the `server` folder of the repository; they use `<repository>\data`.
 
 | Command | Purpose |
 |---|---|
@@ -187,8 +192,9 @@ Command-line tools, for use while Vesper is stopped. Run them from `C:\Vesper\ap
 | `npm run cli -- reset-password <username>` | Set a temporary password, for example when the only administrator forgot theirs. |
 | `npm run cli -- tls-regenerate` | Issue a new HTTPS server certificate from the local CA. |
 | `npm run cli -- tls-fingerprint` | Print the CA fingerprint. |
+| `npm run cli -- set-port <port>` | Set the port for the next start. |
 
-On Windows, the master key is protected with DPAPI (machine scope). On other systems it is a key file in `<data folder>\secrets`.
+On Windows, the master key is protected with DPAPI (machine scope). On other systems it is a key file in `data/secrets`.
 
 ## Development
 
@@ -218,15 +224,17 @@ npm run dev:server
 npm run dev:web
 ```
 
-`npm run dev:server` serves the API on 8080/8443. `npm run dev:web` starts Vite on 5173, which proxies `/api` to the server.
+`npm run dev:server` serves the API on 1738. `npm run dev:web` starts Vite on 5173, which proxies `/api` to the server.
 
-Set `VESPER_DATA_DIR` to keep development data apart from a real installation.
+Data goes to `<repository>/data`. Set `VESPER_DATA_DIR` to keep development data elsewhere, and `VESPER_PORT` to override the port.
 
 Layout:
 
 - `server/`: Fastify API, job runner, signing engine, Apple ID and Anisette clients, CLI.
 - `web/`: React PWA, service worker and icons.
-- `scripts/windows/`: install and service scripts.
+- `start.bat`, `cleanup-old.bat`: the Windows entry points.
+- `scripts/windows/`: install, start, background task, firewall and clean-up scripts.
+- `docs/brand/`: the feather brand marks (SVG masters; `supplied/` holds the pack as delivered).
 - `docs/`: specification, progress, decisions and third-party notes.
 
 ## Documents

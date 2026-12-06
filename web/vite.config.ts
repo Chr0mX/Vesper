@@ -42,12 +42,13 @@ function serviceWorker(): Plugin {
 }
 
 // During development the API runs on the Vesper server; set VESPER_DEV_API if it is not the default.
-const api = process.env.VESPER_DEV_API ?? 'https://localhost:8443';
+const api = process.env.VESPER_DEV_API ?? 'https://localhost:1738';
 const proxied = { target: api, changeOrigin: true, secure: false };
 
 export default defineConfig({
   plugins: [react(), serviceWorker()],
-  build: { outDir: 'dist', assetsDir: 'assets', sourcemap: false, target: 'es2022' },
+  // assetsInlineLimit 0: no data: URLs, which the Content-Security-Policy (default-src 'self') blocks.
+  build: { outDir: 'dist', assetsDir: 'assets', sourcemap: false, target: 'es2022', assetsInlineLimit: 0 },
   server: {
     port: 5173,
     proxy: { '/api': proxied, '/install': proxied, '/ca': proxied, '/trust': proxied },

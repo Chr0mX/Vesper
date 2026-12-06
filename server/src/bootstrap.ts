@@ -62,6 +62,7 @@ export function createContext(cfg: VesperConfig): Booted {
     version: readVersion(),
     startedAt: Date.now(),
     keyProviderDescription: provider.describe(),
+    server: null,
   } as AppContext;
   ctx.credentials = new CredentialService(ctx);
   ctx.notify = new NotificationService(ctx);

@@ -78,13 +78,13 @@ export function registerSystemRoutes(app: FastifyInstance, ctx: AppContext) {
   app.get('/trust', async (req, reply) => {
     const st = ctx.tls.getStatus();
     const host = (req.hostname || 'localhost').replace(/:\d+$/, '');
-    const httpsUrl = ctx.cfg.server.publicBaseUrl || `https://${host}:${ctx.cfg.server.httpsPort}/`;
+    const httpsUrl = ctx.cfg.server.publicBaseUrl || `https://${host}${ctx.cfg.server.port === 443 ? '' : `:${ctx.cfg.server.port}`}/`;
     const ca = st.mode === 'local-ca';
     const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Trust this Vesper server</title><style>
-body{font:16px/1.5 -apple-system,system-ui,Segoe UI,sans-serif;margin:0;padding:max(24px,env(safe-area-inset-top)) 20px 40px;background:#0d0e12;color:#e8e9ee;max-width:640px;margin-inline:auto}
-h1{font-size:24px;margin:8px 0 4px}p,li{color:#b8bbc6}a.btn{display:block;text-align:center;background:#7c6cf2;color:#fff;text-decoration:none;padding:14px;border-radius:12px;margin:12px 0;font-weight:600}
-code{background:#1c1e26;padding:2px 6px;border-radius:6px;color:#e8e9ee;word-break:break-all}ol{padding-left:20px}li{margin:8px 0}.muted{font-size:14px;color:#8a8e9c}
+body{font:16px/1.5 -apple-system,system-ui,Segoe UI,sans-serif;margin:0;padding:max(24px,env(safe-area-inset-top)) 20px 40px;background:#0b090a;color:#f4f1fa;max-width:640px;margin-inline:auto}
+h1{font-size:24px;margin:8px 0 4px}p,li{color:#b3aec0}a{color:#a897ff}a.btn{display:block;text-align:center;background:linear-gradient(135deg,#103b89 0%,#422eab 55%,#6b35c9 100%);color:#fff;text-decoration:none;padding:14px;border-radius:12px;margin:12px 0;font-weight:600}
+code{background:#1c1a21;padding:2px 6px;border-radius:6px;color:#e8e9ee;word-break:break-all}ol{padding-left:20px}li{margin:8px 0}.muted{font-size:14px;color:#8a8e9c}
 </style></head><body>
 <h1>Trust this Vesper server</h1>
 ${ca ? `<p>This server uses its own certificate authority. Install it once on each iPhone or iPad so Safari, the home-screen app, notifications and app installation work over HTTPS.</p>

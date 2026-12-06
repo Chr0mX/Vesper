@@ -520,7 +520,11 @@ export interface RuntimeSettings {
 export interface AdminSettings {
   runtime: RuntimeSettings;
   config: Record<string, unknown> & { note: string; keyProvider: string };
+  /** The port the server listens on now; null when the server cannot report it. */
+  listeningPort: number | null;
 }
+
+export type FirewallResult = 'updated' | 'none' | 'failed' | 'not-windows' | 'unchanged';
 
 export interface StorageUsage {
   dirs: Record<string, { path: string; bytes: number; files: number }>;

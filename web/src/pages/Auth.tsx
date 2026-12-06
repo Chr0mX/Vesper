@@ -20,7 +20,7 @@ function AuthFrame({ title, subtitle, children }: { title: string; subtitle?: Re
     <main className="auth">
       <div className="auth-card">
         <div className="auth-brand">
-          <img src="/icons/icon-192.png" alt="" width={72} height={72} />
+          <img src="/icons/favicon.svg" alt="" width={72} height={72} />
           <h1>{title}</h1>
           {subtitle ? <p className="muted">{subtitle}</p> : null}
         </div>

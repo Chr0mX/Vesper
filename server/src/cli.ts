@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
-import { configFilePath, defaultConfig, loadConfig, saveConfig, ensureDirectories } from './config.js';
+import { configFilePath, defaultConfig, loadConfig, saveConfig, ensureDirectories, setConfiguredPort } from './config.js';
 import { createKeyProvider, normalizeRecoveryKey, readRecoveryFile, restoreMasterKeyFromRecovery } from './security/keys.js';
 import { keyForBackup, readBackupHeader, restoreBackup } from './services/backup.js';
 import { createContext } from './bootstrap.js';
@@ -15,6 +15,8 @@ import { audit } from './audit.js';
 const USAGE = `Vesper administration
 
   npm run cli -- init-config                 Write a configuration file with the defaults
+  npm run cli -- set-port <port>             Set the port for the app and the device trust page
+  npm run cli -- show-port                   Print the configured port
   npm run cli -- recover-key                 Restore the master key on this machine from the recovery key
   npm run cli -- restore <file.vbk>          Restore a backup (stop the server first)
   npm run cli -- reset-password <username>   Set a temporary password that must be changed at sign-in
@@ -47,9 +49,21 @@ async function main() {
         console.log(`${file} already exists; not overwritten.`);
         return;
       }
-      const cfg = defaultConfig();
-      saveConfig(cfg, file);
+      // The data folder is where this file lives; leaving it out lets the folder be moved.
+      const cfg: Partial<ReturnType<typeof defaultConfig>> = defaultConfig();
+      delete cfg.dataDir;
+      saveConfig(cfg as ReturnType<typeof defaultConfig>, file);
       console.log(`Wrote ${file}. Edit it, then start the server.`);
+      return;
+    }
+    case 'set-port': {
+      const port = Number(args[0]);
+      setConfiguredPort(port);
+      console.log(`Port set to ${port} in ${configFilePath()}. Restart Vesper to use it.`);
+      return;
+    }
+    case 'show-port': {
+      console.log(loadConfig().server.port);
       return;
     }
     case 'recover-key': {

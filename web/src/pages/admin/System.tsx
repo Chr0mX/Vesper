@@ -4,8 +4,8 @@ import { bytes, dateTime, duration, relative } from '../../lib/format';
 import { useAction, useApi, useDocumentTitle } from '../../lib/hooks';
 import { Link } from '../../lib/router';
 import { useSession } from '../../lib/session';
-import type { AdminSettings, AnisetteAdminStatus, AuditEntry, Backup, Diagnostics, RuntimeSettings, StorageUsage, TlsStatus } from '../../lib/types';
-import { Async, Badge, Button, Check, CopyButton, Details, Dialog, DownloadButton, Empty, ErrorNote, Field, KV, Meter, Note, PageHeader, Section, Stat, useConfirm, useToast } from '../../components/ui';
+import type { AdminSettings, AnisetteAdminStatus, AnisetteServer, FirewallResult, AuditEntry, Backup, Diagnostics, RuntimeSettings, StorageUsage, TlsStatus } from '../../lib/types';
+import { Async, Badge, Button, Check, CopyButton, Details, Dialog, DownloadButton, Empty, ErrorNote, Field, KV, Meter, Note, PageHeader, Section, Segmented, Stat, StatList, useConfirm, useToast } from '../../components/ui';
 import { RuntimeAdmin } from '../Tweaks';
 
 type Tone = 'ok' | 'warn' | 'danger' | 'neutral' | 'accent';
@@ -20,6 +20,26 @@ function healthTone(h: string): Tone {
 
 // ------------------------------------------------------------------- Anisette
 
+type ServerFilter = 'all' | 'healthy' | 'problems' | 'disabled';
+
+const HEALTH_LABEL: Record<string, string> = { ok: 'Healthy', unknown: 'Not checked', timeout: 'Timed out', unavailable: 'Unavailable', error: 'Error' };
+
+/** Enabled before disabled, healthy before the rest, then fastest first. */
+function serverOrder(a: AnisetteServer, b: AnisetteServer) {
+  if (a.enabled !== b.enabled) return a.enabled ? -1 : 1;
+  const ah = a.health === 'ok' ? 0 : a.health === 'unknown' ? 1 : 2;
+  const bh = b.health === 'ok' ? 0 : b.health === 'unknown' ? 1 : 2;
+  if (ah !== bh) return ah - bh;
+  return (a.latencyMs ?? Infinity) - (b.latencyMs ?? Infinity) || a.name.localeCompare(b.name);
+}
+
+function matchesFilter(sv: AnisetteServer, f: ServerFilter) {
+  if (f === 'healthy') return sv.enabled && sv.health === 'ok';
+  if (f === 'problems') return sv.enabled && sv.health !== 'ok' && sv.health !== 'unknown';
+  if (f === 'disabled') return !sv.enabled;
+  return true;
+}
+
 export function AnisetteAdminPage() {
   useDocumentTitle('Anisette servers');
   const { can } = useSession();
@@ -29,12 +49,21 @@ export function AnisetteAdminPage() {
   const confirm = useConfirm();
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
+  const [filter, setFilter] = useState<ServerFilter>('all');
+  const [search, setSearch] = useState('');
+  const [listUrl, setListUrl] = useState<string | null>(null);
+  const canSettings = can('admin.settings');
 
   const run = (fn: () => Promise<unknown>, done?: string) =>
     act.run(async () => {
       await fn();
       st.reload();
       if (done) toast(done);
+    });
+  const sync = () =>
+    run(async () => {
+      const r = await post<{ added: number; total: number }>('/api/admin/anisette/sync');
+      toast(`Server list: ${r.total} servers, ${r.added} new`);
     });
 
   return (
@@ -43,158 +72,244 @@ export function AnisetteAdminPage() {
         title="Anisette servers"
         subtitle="Apple ID sign-in needs Anisette data. Vesper uses a local provider when the platform supports it, otherwise remote servers, with failover."
         actions={
-          <>
-            <Button icon="refresh" pending={act.pending} onClick={() => void run(() => post('/api/admin/anisette/check-all'), 'All servers checked')}>
-              Check all
-            </Button>
-            <Button pending={act.pending} onClick={() => void run(async () => {
-              const r = await post<{ added: number; total: number }>('/api/admin/anisette/sync');
-              toast(`Server list: ${r.added} added, ${r.total} listed`);
-            })}>
-              Sync server list
-            </Button>
-          </>
+          <Button icon="refresh" pending={act.pending} onClick={() => void run(() => post('/api/admin/anisette/check-all'), 'All servers checked')}>
+            Check all
+          </Button>
         }
       />
       <ErrorNote error={act.error} />
       <Async value={st}>
-        {(s) => (
-          <>
-            <div className="stats">
-              <Stat label="Mode" value={s.mode} />
-              <Stat label="Provider in use" value={s.provider} />
-              <Stat label="Healthy servers" value={`${s.healthy} / ${s.servers.length}`} />
-              <Stat label="Failover" value={s.failover ? 'on' : 'off'} />
-            </div>
-            <Section title="Status">
-              <div className="panel panel-body">
-                <KV
-                  items={[
-                    ['Local provider', `${s.local.supported ? 'available' : 'not available'} — ${s.local.detail}`],
-                    ['Selected server', s.selectedServer ? `${s.selectedServer.name} (${s.selectedServer.url})` : 'none'],
-                    ['Server list', s.listUrl || 'not set'],
-                    ['Last list sync', s.lastSyncAt ? `${dateTime(s.lastSyncAt)}${s.lastSyncError ? ` — ${s.lastSyncError}` : ''}` : 'never'],
-                    ['Last error', s.lastError ? `${relative(s.lastError.ts)}: ${s.lastError.message}${s.lastError.serverUrl ? ` (${s.lastError.serverUrl})` : ''}` : 'none'],
-                  ]}
-                />
-                {can('admin.settings') ? (
-                  <p className="faint">
-                    Mode, manual server, server list address and failover are set in <Link to="/admin/settings#anisette">System settings</Link>.
-                  </p>
-                ) : null}
-              </div>
-            </Section>
-            <Section title="Servers">
-              {s.servers.length ? (
-                <ul className="list">
-                  {s.servers.map((sv) => (
-                    <li key={sv.id} className="row">
-                      <span className="dot" style={{ background: `var(--${healthTone(sv.health) === 'neutral' ? 'text-3' : healthTone(sv.health)})` }} aria-hidden />
-                      <div className="row-main">
-                        <span className="row-title">
-                          {sv.name} {!sv.enabled ? <Badge>disabled</Badge> : null} {s.selectedServer?.id === sv.id ? <Badge tone="accent">selected</Badge> : null}
-                        </span>
-                        <span className="row-sub">
-                          {sv.url} · {sv.source} · <Badge tone={healthTone(sv.health)}>{sv.health}</Badge>
-                          {sv.latencyMs !== null ? ` · ${sv.latencyMs} ms` : ''}
-                          {sv.lastCheckAt ? ` · checked ${relative(sv.lastCheckAt)}` : ''}
-                        </span>
-                        {sv.lastError ? <span className="row-sub" style={{ color: 'var(--danger)' }}>{sv.lastError}</span> : null}
-                      </div>
-                      <div className="row-side actions">
-                        <Button size="sm" pending={act.pending} onClick={() => void run(() => post(`/api/admin/anisette/servers/${sv.id}/check`))}>
-                          Check
-                        </Button>
-                        <Button size="sm" pending={act.pending} onClick={() => void run(() => patch(`/api/admin/anisette/servers/${sv.id}`, { enabled: !sv.enabled }))}>
-                          {sv.enabled ? 'Disable' : 'Enable'}
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost-danger"
-                          onClick={async () => {
-                            if (await confirm({ title: `Remove ${sv.name}?`, confirm: 'Remove', danger: true })) void run(() => del(`/api/admin/anisette/servers/${sv.id}`));
-                          }}
-                        >
-                          Remove
-                        </Button>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <Empty title="No remote servers">Add one below or sync the server list.</Empty>
-              )}
-              <form
-                className="panel panel-body form"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void run(async () => {
-                    await post('/api/admin/anisette/servers', { name: name.trim() || undefined, url: url.trim() });
-                    setName('');
-                    setUrl('');
-                  }, 'Server added and checked');
-                }}
-              >
-                <div className="fields-2">
-                  <Field label="Address">
-                    {(p) => <input className="input" {...p} type="url" required placeholder="https://anisette.example.org" value={url} onChange={(e) => setUrl(e.target.value)} autoCapitalize="off" spellCheck={false} />}
-                  </Field>
-                  <Field label="Name (optional)">{(p) => <input className="input" {...p} maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />}</Field>
+        {(s) => {
+          const q = search.trim().toLowerCase();
+          const shown = s.servers.filter((sv) => matchesFilter(sv, filter) && (!q || sv.name.toLowerCase().includes(q) || sv.url.toLowerCase().includes(q))).sort(serverOrder);
+          const groups = [
+            { key: 'list', title: 'From the server list', items: shown.filter((sv) => sv.source === 'list') },
+            { key: 'manual', title: 'Added by hand', items: shown.filter((sv) => sv.source !== 'list') },
+          ].filter((g) => g.items.length);
+          const count = (f: ServerFilter) => s.servers.filter((sv) => matchesFilter(sv, f)).length;
+          const manual = s.mode === 'manual';
+          return (
+            <>
+              <Section title="Status">
+                <div className="panel panel-body">
+                  <KV
+                    items={[
+                      ['Mode', manual ? 'Manual: one chosen server' : s.mode === 'auto' ? 'Automatic' : s.mode === 'local' ? 'Local provider only' : 'Remote servers'],
+                      ['Provider in use', s.provider],
+                      ['Healthy servers', `${s.healthy} of ${s.servers.length}`],
+                      ['Failover', s.failover ? 'On: another healthy server is tried when one fails' : 'Off'],
+                      ['Selected server', s.selectedServer ? `${s.selectedServer.name} (${s.selectedServer.url})` : 'none'],
+                      ['Local provider', `${s.local.supported ? 'available' : 'not available'} — ${s.local.detail}`],
+                      ['Last error', s.lastError ? `${relative(s.lastError.ts)}: ${s.lastError.message}${s.lastError.serverUrl ? ` (${s.lastError.serverUrl})` : ''}` : 'none'],
+                    ]}
+                  />
                 </div>
-                <div className="form-actions">
-                  <Button type="submit" icon="plus" pending={act.pending}>
-                    Add server
-                  </Button>
-                </div>
-              </form>
-            </Section>
-            {s.failovers.length ? (
-              <Section title="Recent failovers">
-                <ul className="list">
-                  {s.failovers.map((f, i) => (
-                    <li key={i} className="row">
-                      <div className="row-main">
-                        <span className="row-title">{f.message}</span>
-                        <span className="row-sub">
-                          {dateTime(f.ts)}
-                          {f.server_url ? ` · ${f.server_url}` : ''}
-                        </span>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
               </Section>
-            ) : null}
-            <Section title="Events">
-              {s.events.length ? (
-                <div className="table-wrap">
-                  <table className="data">
-                    <thead>
-                      <tr>
-                        <th scope="col">Time</th>
-                        <th scope="col">Event</th>
-                        <th scope="col">Server</th>
-                        <th scope="col">Message</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {s.events.map((ev) => (
-                        <tr key={ev.id}>
-                          <td>{dateTime(ev.ts)}</td>
-                          <td>{ev.kind}</td>
-                          <td className="mono">{ev.server_url ?? '—'}</td>
-                          <td>{ev.message}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+
+              <Section title="Server list" hint="A JSON list of servers that Vesper downloads and keeps in sync. Servers dropped from the list are disabled, not deleted.">
+                <div className="panel panel-body">
+                  <KV
+                    items={[
+                      ['Address', s.listUrl ? <span className="mono">{s.listUrl}</span> : 'not set'],
+                      ['Last sync', s.lastSyncAt ? `${dateTime(s.lastSyncAt)}${s.lastSyncError ? ` — ${s.lastSyncError}` : ''}` : 'never'],
+                      ['Servers from the list', String(s.servers.filter((sv) => sv.source === 'list').length)],
+                    ]}
+                  />
+                  {canSettings ? (
+                    <form
+                      className="inline-form"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const next = (listUrl ?? s.listUrl).trim();
+                        void run(async () => {
+                          await put('/api/admin/settings', { runtime: { anisette: { listUrl: next } } });
+                          setListUrl(null);
+                          if (next) {
+                            const r = await post<{ added: number; total: number }>('/api/admin/anisette/sync');
+                            toast(`Server list: ${r.total} servers, ${r.added} new`);
+                          } else toast('Server list turned off');
+                        });
+                      }}
+                    >
+                      <Field label="List address" help="Leave empty to stop syncing.">
+                        {(p) => <input className="input" {...p} type="url" placeholder="https://example.org/servers.json" value={listUrl ?? s.listUrl} onChange={(e) => setListUrl(e.target.value)} spellCheck={false} autoCapitalize="off" />}
+                      </Field>
+                      <div className="form-actions">
+                        <Button type="submit" pending={act.pending} disabled={listUrl === null || listUrl.trim() === s.listUrl}>
+                          Save and sync
+                        </Button>
+                        <Button icon="refresh" pending={act.pending} disabled={!s.listUrl} onClick={() => void sync()}>
+                          Sync now
+                        </Button>
+                      </div>
+                    </form>
+                  ) : s.listUrl ? (
+                    <div className="form-actions">
+                      <Button icon="refresh" pending={act.pending} onClick={() => void sync()}>
+                        Sync now
+                      </Button>
+                    </div>
+                  ) : null}
                 </div>
-              ) : (
-                <Empty title="No events yet" />
-              )}
-            </Section>
-          </>
-        )}
+              </Section>
+
+              <Section title="Servers" hint={`${s.servers.length} in total, ${s.healthy} healthy`}>
+                <div className="list-toolbar">
+                  <Segmented
+                    label="Show servers"
+                    value={filter}
+                    onChange={setFilter}
+                    options={[
+                      { value: 'all', label: `All ${count('all')}` },
+                      { value: 'healthy', label: `Healthy ${count('healthy')}` },
+                      { value: 'problems', label: `Problems ${count('problems')}` },
+                      { value: 'disabled', label: `Disabled ${count('disabled')}` },
+                    ]}
+                  />
+                  <input className="input search" type="search" aria-label="Search servers" placeholder="Search name or address" value={search} onChange={(e) => setSearch(e.target.value)} autoCapitalize="off" spellCheck={false} />
+                </div>
+                {groups.length ? (
+                  groups.map((g) => (
+                    <div key={g.key} className="stack">
+                      <h3 className="group-title">
+                        {g.title} <span className="faint">{g.items.length}</span>
+                      </h3>
+                      <ul className="list server-list">
+                        {g.items.map((sv) => {
+                          const tone = healthTone(sv.health);
+                          const chosen = manual && s.selectedServer?.id === sv.id;
+                          return (
+                            <li key={sv.id} className={`server-row${sv.enabled ? '' : ' off'}`}>
+                              <span className={`health-dot ${tone}`} aria-hidden />
+                              <div className="row-main">
+                                <span className="row-title">
+                                  {sv.name}
+                                  {s.selectedServer?.id === sv.id ? <Badge tone="accent">{chosen ? 'chosen' : 'in use'}</Badge> : null}
+                                  {!sv.enabled ? <Badge>disabled</Badge> : null}
+                                </span>
+                                <span className="row-sub mono">{sv.url}</span>
+                                <span className="server-facts">
+                                  <Badge tone={tone}>{HEALTH_LABEL[sv.health] ?? sv.health}</Badge>
+                                  <span>{sv.latencyMs !== null ? `${sv.latencyMs} ms` : '— ms'}</span>
+                                  <span>{sv.lastCheckAt ? `checked ${relative(sv.lastCheckAt)}` : 'never checked'}</span>
+                                </span>
+                                {sv.lastError && sv.health !== 'ok' ? <span className="row-error">{sv.lastError}</span> : null}
+                              </div>
+                              <div className="server-actions">
+                                <Button size="sm" pending={act.pending} onClick={() => void run(() => post(`/api/admin/anisette/servers/${sv.id}/check`))}>
+                                  Check
+                                </Button>
+                                {canSettings && sv.enabled && !chosen ? (
+                                  <Button
+                                    size="sm"
+                                    pending={act.pending}
+                                    onClick={() => void run(() => put('/api/admin/settings', { runtime: { anisette: { mode: 'manual', manualServerId: sv.id } } }), `${sv.name} is now the only server used`)}
+                                  >
+                                    Use only this
+                                  </Button>
+                                ) : null}
+                                {canSettings && chosen ? (
+                                  <Button size="sm" pending={act.pending} onClick={() => void run(() => put('/api/admin/settings', { runtime: { anisette: { mode: 'auto' } } }), 'Back to automatic selection')}>
+                                    Use all again
+                                  </Button>
+                                ) : null}
+                                <Button size="sm" pending={act.pending} onClick={() => void run(() => patch(`/api/admin/anisette/servers/${sv.id}`, { enabled: !sv.enabled }))}>
+                                  {sv.enabled ? 'Disable' : 'Enable'}
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="ghost-danger"
+                                  onClick={async () => {
+                                    if (await confirm({ title: `Remove ${sv.name}?`, body: sv.source === 'list' ? 'It comes back at the next sync if the list still has it. Disable it to keep it out.' : undefined, confirm: 'Remove', danger: true })) void run(() => del(`/api/admin/anisette/servers/${sv.id}`));
+                                  }}
+                                >
+                                  Remove
+                                </Button>
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  ))
+                ) : s.servers.length ? (
+                  <Empty title="No server matches">Change the filter or the search.</Empty>
+                ) : (
+                  <Empty title="No remote servers">Add one below, or set a server list address above.</Empty>
+                )}
+                <form
+                  className="panel panel-body form"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void run(async () => {
+                      await post('/api/admin/anisette/servers', { name: name.trim() || undefined, url: url.trim() });
+                      setName('');
+                      setUrl('');
+                    }, 'Server added and checked');
+                  }}
+                >
+                  <h3 className="group-title">Add a server by hand</h3>
+                  <div className="fields-2">
+                    <Field label="Address">
+                      {(p) => <input className="input" {...p} type="url" required placeholder="https://anisette.example.org" value={url} onChange={(e) => setUrl(e.target.value)} autoCapitalize="off" spellCheck={false} />}
+                    </Field>
+                    <Field label="Name (optional)">{(p) => <input className="input" {...p} maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />}</Field>
+                  </div>
+                  <div className="form-actions">
+                    <Button type="submit" icon="plus" pending={act.pending}>
+                      Add server
+                    </Button>
+                  </div>
+                </form>
+              </Section>
+              {s.failovers.length ? (
+                <Section title="Recent failovers">
+                  <ul className="list">
+                    {s.failovers.map((f, i) => (
+                      <li key={i} className="row">
+                        <div className="row-main">
+                          <span className="row-title">{f.message}</span>
+                          <span className="row-sub">
+                            {dateTime(f.ts)}
+                            {f.server_url ? ` · ${f.server_url}` : ''}
+                          </span>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </Section>
+              ) : null}
+              <Section title="Events">
+                {s.events.length ? (
+                  <div className="table-wrap">
+                    <table className="data">
+                      <thead>
+                        <tr>
+                          <th scope="col">Time</th>
+                          <th scope="col">Event</th>
+                          <th scope="col">Server</th>
+                          <th scope="col">Message</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {s.events.map((ev) => (
+                          <tr key={ev.id}>
+                            <td className="nowrap">{dateTime(ev.ts)}</td>
+                            <td>{ev.kind}</td>
+                            <td className="mono">{ev.server_url ?? '—'}</td>
+                            <td>{ev.message}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <Empty title="No events yet" />
+                )}
+              </Section>
+            </>
+          );
+        }}
       </Async>
     </>
   );
@@ -574,6 +689,75 @@ function RuntimeSettingsForm({ initial, onSaved }: { initial: RuntimeSettings; o
   );
 }
 
+const FIREWALL_NOTE: Record<FirewallResult, string | null> = {
+  updated: 'The Windows firewall rule now allows the new port.',
+  none: 'There is no Vesper firewall rule. If other devices cannot connect, run start.bat once on the PC; it adds the rule.',
+  failed: 'Vesper could not change the Windows firewall rule because it runs without administrator rights. Run start.bat once on the PC; it updates the rule.',
+  'not-windows': null,
+  unchanged: null,
+};
+
+function PortSection({ port: initialPort }: { port: number | null }) {
+  const [port, setPort] = useState(initialPort);
+  const [value, setValue] = useState(initialPort ? String(initialPort) : '');
+  const act = useAction();
+  const confirm = useConfirm();
+  const [done, setDone] = useState<{ port: number; firewall: FirewallResult } | null>(null);
+  const host = location.hostname;
+  const target = (p: number) => `${location.protocol}//${host}${p === 443 && location.protocol === 'https:' ? '' : `:${p}`}/`;
+  const next = Number(value);
+  const valid = Number.isInteger(next) && next >= 1 && next <= 65535;
+  return (
+    <Section title="Port" id="port" hint="One port serves the app over HTTPS and the device trust page over plain HTTP.">
+      <div className="panel panel-body">
+        <KV
+          items={[
+            ['Port now', port ?? 'unknown'],
+            ['App', <span className="mono" key="a">{port ? `https://${host}:${port}/` : '—'}</span>],
+            ['Device trust page', <span className="mono" key="t">{port ? `http://${host}:${port}/trust` : '—'}</span>],
+          ]}
+        />
+        {done ? (
+          <Note tone="ok" title={`Vesper now listens on port ${done.port}`}>
+            <p>{FIREWALL_NOTE[done.firewall] ?? 'The new port is saved for the next start too.'}</p>
+            <p>
+              <a href={target(done.port)}>Open {target(done.port)}</a>
+            </p>
+          </Note>
+        ) : null}
+        <form
+          className="inline-form"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!valid || next === port) return;
+            const ok = await confirm({
+              title: `Move Vesper to port ${next}?`,
+              body: 'Vesper starts listening on the new port right away and stops accepting new connections on this one. A home-screen app on an iPhone belongs to its address: open the new address in Safari and add it to the home screen again, then turn notifications on again. Install links made before the change stop working.',
+              confirm: 'Change port',
+            });
+            if (!ok) return;
+            await act.run(async () => {
+              const r = await put<{ port: number; previous: number; firewall: FirewallResult }>('/api/admin/server/port', { port: next });
+              setDone({ port: r.port, firewall: r.firewall });
+              setPort(r.port);
+            });
+          }}
+        >
+          <Field label="New port" help="1024 to 65535 is safest; lower ports may need administrator rights. Saved to the configuration file and used at every start.">
+            {(p) => <input className="input narrow" {...p} type="number" inputMode="numeric" min={1} max={65535} required value={value} onChange={(e) => setValue(e.target.value)} />}
+          </Field>
+          <div className="form-actions">
+            <Button type="submit" variant="primary" pending={act.pending} disabled={!valid || next === port}>
+              Change port
+            </Button>
+          </div>
+          <ErrorNote error={act.error} />
+        </form>
+      </div>
+    </Section>
+  );
+}
+
 function TlsSection() {
   const tls = useApi<TlsStatus>('/api/tls');
   const act = useAction();
@@ -624,12 +808,13 @@ export function SystemSettingsPage() {
   const settings = useApi<AdminSettings>(can('admin.settings') ? '/api/admin/settings' : null);
   return (
     <>
-      <PageHeader title="System settings" subtitle="Changes here apply immediately. Values from the configuration file need a restart." />
+      <PageHeader title="System settings" subtitle="Changes here apply immediately. Other values from the configuration file need a restart." />
       {can('admin.settings') ? (
         <Async value={settings}>
           {(d) => (
             <>
               <RuntimeSettingsForm initial={d.runtime} onSaved={(runtime) => settings.setData((x) => (x ? { ...x, runtime } : x))} />
+              <PortSection port={d.listeningPort} />
               <TlsSection />
               <Section title="Configuration file" hint={d.config.note}>
                 <div className="panel panel-body">
@@ -826,12 +1011,14 @@ export function DiagnosticsPage() {
       <Async value={d}>
         {(x) => (
           <>
-            <div className="stats">
-              <Stat label="Version" value={x.version} />
-              <Stat label="Uptime" value={duration(x.uptimeSeconds * 1000)} />
-              <Stat label="Running jobs" value={x.jobs.running} to="/admin/jobs" />
-              <Stat label="Users" value={x.counts.users ?? 0} to="/admin/users" />
-            </div>
+            <Section title="Summary">
+              <StatList label="Summary">
+                <Stat label="Version" value={x.version} />
+                <Stat label="Uptime" value={duration(x.uptimeSeconds * 1000)} />
+                <Stat label="Running jobs" value={x.jobs.running} to="/admin/jobs" />
+                <Stat label="Users" value={x.counts.users ?? 0} to="/admin/users" />
+              </StatList>
+            </Section>
             {!x.webApp.built ? <Note tone="warn">The web app is not built at {x.webApp.root}.</Note> : null}
             {x.database.integrity !== 'ok' ? <Note tone="danger" title="Database check">{x.database.integrity ?? 'unknown'}</Note> : null}
             <Section title="Server">

@@ -33,6 +33,16 @@ export interface AppContext {
   version: string;
   startedAt: number;
   keyProviderDescription: string;
+  /** The running listener; null in tests and command-line tools, where nothing listens. */
+  server: ServerControl | null;
+}
+
+export interface ServerControl {
+  readonly port: number;
+  /** Binds the new port, then closes the old one. Throws if the new port cannot be bound. */
+  move(port: number): Promise<void>;
+  /** The configuration file the port is saved to. */
+  configFile: string;
 }
 
 /** Runtime settings stored in the database (editable by administrators without a restart). */

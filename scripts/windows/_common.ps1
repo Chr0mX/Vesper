@@ -12,7 +12,13 @@ $script:WebIndex    = Join-Path $script:RepoRoot 'web\dist\index.html'
 $script:TaskName    = 'Vesper'
 $script:FirewallGroup = 'Vesper'
 $script:MinNode     = [version]'22.13.0'
-$script:DefaultDataDir = Join-Path $env:ProgramData 'Vesper'
+$script:DefaultPort = 1738
+# All data lives in <repository>\data. .gitignore excludes it, so git never sees keys or uploads.
+$script:DataDir     = Join-Path $script:RepoRoot 'data'
+$script:EnvFile     = Join-Path $script:DataDir 'vesper.env'
+$script:ConfigFile  = Join-Path $script:DataDir 'vesper.config.json'
+# Where versions before the move to the repository folder kept their data.
+$script:OldDataDir  = Join-Path $env:ProgramData 'Vesper'
 
 function Test-Admin {
     $id = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -21,14 +27,14 @@ function Test-Admin {
 
 function Assert-Admin([string]$What) {
     if (-not (Test-Admin)) {
-        throw "$What needs an elevated PowerShell. Right-click Windows PowerShell, choose 'Run as administrator', and run the script again."
+        throw "$What needs administrator rights. Use start.bat, or right-click Windows PowerShell, choose 'Run as administrator', and run the script again."
     }
 }
 
 function Get-NodeExe {
     $cmd = Get-Command node.exe -ErrorAction SilentlyContinue
     if (-not $cmd) {
-        throw "Node.js was not found. Install Node.js $($script:MinNode) or later (the LTS installer from nodejs.org), open a new PowerShell window and try again."
+        throw "Node.js was not found. Install Node.js $($script:MinNode) or later (the LTS installer from nodejs.org), open a new window and try again."
     }
     $raw = (& $cmd.Source --version).Trim()
     $version = [version]($raw.TrimStart('v'))
@@ -38,36 +44,38 @@ function Get-NodeExe {
     return $cmd.Source
 }
 
-function Resolve-DataDir([string]$DataDir) {
-    if ($DataDir) { return [IO.Path]::GetFullPath($DataDir) }
-    foreach ($scope in 'Process', 'Machine', 'User') {
-        $v = [Environment]::GetEnvironmentVariable('VESPER_DATA_DIR', $scope)
-        if ($v) { return [IO.Path]::GetFullPath($v) }
-    }
-    return $script:DefaultDataDir
+function Read-VesperConfig {
+    if (-not (Test-Path -LiteralPath $script:ConfigFile)) { return $null }
+    return Get-Content -LiteralPath $script:ConfigFile -Raw -Encoding UTF8 | ConvertFrom-Json
 }
 
-function Get-EnvFile([string]$DataDir) {
-    return Join-Path $DataDir 'vesper.env'
+# The port of the app and the device trust page (one port for both).
+function Get-VesperPort {
+    $cfg = Read-VesperConfig
+    if ($cfg -and $cfg.PSObject.Properties['server'] -and $cfg.server.PSObject.Properties['port']) { return [int]$cfg.server.port }
+    return $script:DefaultPort
 }
 
-function Get-VesperPorts([string]$DataDir) {
-    $file = Join-Path $DataDir 'vesper.config.json'
-    $ports = @{ Http = 8080; Https = 8443 }
-    if (Test-Path -LiteralPath $file) {
-        $cfg = Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json
-        if ($cfg.PSObject.Properties['server']) {
-            if ($cfg.server.PSObject.Properties['httpPort'])  { $ports.Http  = [int]$cfg.server.httpPort }
-            if ($cfg.server.PSObject.Properties['httpsPort']) { $ports.Https = [int]$cfg.server.httpsPort }
-        }
-    }
-    return $ports
+# 'local-ca' or 'files' serve HTTPS; 'none' serves plain HTTP only.
+function Get-VesperTlsMode {
+    $cfg = Read-VesperConfig
+    if ($cfg -and $cfg.PSObject.Properties['tls'] -and $cfg.tls.PSObject.Properties['mode']) { return [string]$cfg.tls.mode }
+    return 'local-ca'
+}
+
+function Get-VesperUrl([int]$Port) {
+    if ((Get-VesperTlsMode) -eq 'none') { return "http://localhost:$Port/" }
+    return "https://localhost:$Port/"
 }
 
 function Assert-Built {
     if (-not (Test-Path -LiteralPath $script:ServerEntry) -or -not (Test-Path -LiteralPath $script:WebIndex)) {
-        throw "Vesper is not built yet. Run scripts\windows\install.ps1 first."
+        throw "Vesper is not built yet. Run start.bat (or scripts\windows\install.ps1) first."
     }
+}
+
+function Test-Installed {
+    return (Test-Path -LiteralPath $script:ServerEntry) -and (Test-Path -LiteralPath $script:WebIndex) -and (Test-Path -LiteralPath $script:EnvFile)
 }
 
 function Invoke-Native([string]$Exe, [string[]]$Arguments, [string]$What) {
@@ -75,6 +83,49 @@ function Invoke-Native([string]$Exe, [string[]]$Arguments, [string]$What) {
     if ($LASTEXITCODE -ne 0) { throw "$What failed (exit code $LASTEXITCODE)." }
 }
 
+function Invoke-VesperCli([string[]]$Arguments, [string]$What) {
+    $env:VESPER_DATA_DIR = $script:DataDir
+    Invoke-Native (Get-NodeExe) (@('--disable-warning=ExperimentalWarning', $script:CliEntry) + $Arguments) $What
+}
+
 function Get-VesperTask {
     return Get-ScheduledTask -TaskName $script:TaskName -ErrorAction SilentlyContinue
+}
+
+# Ports the Vesper firewall rules allow, or an empty list when there are none.
+function Get-FirewallPorts {
+    $rules = @(Get-NetFirewallRule -Group $script:FirewallGroup -ErrorAction SilentlyContinue)
+    if ($rules.Count -eq 0) { return @() }
+    return @($rules | Get-NetFirewallPortFilter | ForEach-Object { [string]$_.LocalPort } | Sort-Object -Unique)
+}
+
+# Only SYSTEM (the background task), Administrators and the installing account may open the data
+# folder. It holds the encrypted key store, the database and uploads. Inherited permissions are removed.
+function Set-DataDirAccess {
+    New-Item -ItemType Directory -Force -Path $script:DataDir | Out-Null
+    $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    Invoke-Native 'icacls.exe' @($script:DataDir, '/inheritance:r', '/grant:r', '*S-1-5-18:(OI)(CI)F', '*S-1-5-32-544:(OI)(CI)F', "*$($me):(OI)(CI)F") 'Restricting the data folder'
+}
+
+# What an installation from before the move to <repository>\data left behind.
+function Get-OldInstallItems {
+    $items = @()
+    $machineDir = [Environment]::GetEnvironmentVariable('VESPER_DATA_DIR', 'Machine')
+    if ($machineDir) { $items += [pscustomobject]@{ Kind = 'variable'; Detail = "Machine environment variable VESPER_DATA_DIR = $machineDir" } }
+    foreach ($dir in @($script:OldDataDir, $machineDir) | Where-Object { $_ } | Select-Object -Unique) {
+        $full = [IO.Path]::GetFullPath($dir)
+        if ($full -ne [IO.Path]::GetFullPath($script:DataDir) -and (Test-Path -LiteralPath $full)) {
+            $items += [pscustomobject]@{ Kind = 'folder'; Detail = $full }
+        }
+    }
+    $task = Get-VesperTask
+    if ($task) {
+        $taskArgs = [string]$task.Actions[0].Arguments
+        if ($taskArgs -notlike "*$($script:EnvFile)*") { $items += [pscustomobject]@{ Kind = 'task'; Detail = "Scheduled task '$($script:TaskName)' uses an old data folder" } }
+    }
+    $port = [string](Get-VesperPort)
+    foreach ($p in Get-FirewallPorts) {
+        if ($p -ne $port) { $items += [pscustomobject]@{ Kind = 'firewall'; Detail = "Firewall rule for TCP $p" } }
+    }
+    return $items
 }

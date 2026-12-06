@@ -32,8 +32,8 @@ const PASSWORD_CHANGE_ALLOWED = ['/api/auth/me', '/api/auth/password', '/api/aut
 
 export interface AppOptions {
   secure: boolean;
-  /** HTTP listener while HTTPS is on: everything except trust material redirects to HTTPS. */
-  redirectToHttps?: { port: number } | null;
+  /** Plain HTTP while HTTPS is on: everything except trust material redirects to HTTPS on the same port. */
+  redirectToHttps?: boolean;
   logger?: boolean;
   https?: { key: string; cert: string } | null;
 }
@@ -67,7 +67,7 @@ export async function buildApp(ctx: AppContext, opts: AppOptions): Promise<Fasti
       const open = p.startsWith('/ca/') || p === '/trust' || p === '/api/health';
       if (!open) {
         const host = (req.hostname || 'localhost').replace(/:\d+$/, '');
-        const target = ctx.cfg.server.publicBaseUrl ? `${ctx.cfg.server.publicBaseUrl.replace(/\/$/, '')}${req.url}` : `https://${host}:${opts.redirectToHttps.port}${req.url}`;
+        const target = ctx.cfg.server.publicBaseUrl ? `${ctx.cfg.server.publicBaseUrl.replace(/\/$/, '')}${req.url}` : `https://${host}${ctx.cfg.server.port === 443 ? '' : `:${ctx.cfg.server.port}`}${req.url}`;
         return reply.redirect(target, 302);
       }
     }

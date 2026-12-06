@@ -75,7 +75,7 @@ export function publicOrigin(ctx: AppContext, req: FastifyRequest): string | nul
   if (ctx.cfg.server.publicBaseUrl) return ctx.cfg.server.publicBaseUrl.replace(/\/$/, '');
   if (!ctx.tls.getStatus().enabled) return null;
   const host = (req.hostname || 'localhost').replace(/:\d+$/, '');
-  return `https://${host}${ctx.cfg.server.httpsPort === 443 ? '' : `:${ctx.cfg.server.httpsPort}`}`;
+  return `https://${host}${ctx.cfg.server.port === 443 ? '' : `:${ctx.cfg.server.port}`}`;
 }
 
 export function registerJobRoutes(app: FastifyInstance, ctx: AppContext) {

@@ -98,6 +98,41 @@ test('full API flow', async (t) => {
     assert.equal(noCsrf.statusCode, 403);
   });
 
+  await t.test('the port is changed from the API: the listener moves and the config file keeps the rest', async () => {
+    assert.equal((await admin.call('PUT', '/api/admin/server/port', { port: 1739 })).statusCode, 409, 'no running listener');
+    const configFile = path.join(dir, 'vesper.config.json');
+    fs.writeFileSync(configFile, JSON.stringify({ server: { port: 1738, httpPort: 8080, httpsPort: 8443, trustProxy: true }, limits: { jobConcurrency: 3 } }));
+    const moves: number[] = [];
+    let current = 1738;
+    ctx.server = {
+      get port() {
+        return current;
+      },
+      async move(p: number) {
+        moves.push(p);
+        current = p;
+      },
+      configFile,
+    };
+    try {
+      assert.equal((await admin.call('PUT', '/api/admin/server/port', { port: 70000 })).statusCode, 400);
+      assert.equal((await admin.json('GET', '/api/admin/settings')).listeningPort, 1738);
+      const r = await admin.json('PUT', '/api/admin/server/port', { port: 17391 });
+      assert.equal(r.port, 17391);
+      assert.equal(r.previous, 1738);
+      assert.equal(r.firewall, process.platform === 'win32' ? r.firewall : 'not-windows');
+      assert.deepEqual(moves, [17391]);
+      const saved = JSON.parse(fs.readFileSync(configFile, 'utf8'));
+      assert.deepEqual(saved.server, { port: 17391, trustProxy: true });
+      assert.equal(saved.limits.jobConcurrency, 3);
+      assert.equal((await admin.json('PUT', '/api/admin/server/port', { port: 17391 })).firewall, 'unchanged');
+      const auditRows = await admin.json('GET', '/api/admin/audit?action=server.port');
+      assert.ok(auditRows.some((a: { details: { to: number } }) => a.details?.to === 17391));
+    } finally {
+      ctx.server = null;
+    }
+  });
+
   const user = new Client(app);
   await t.test('admin creates a user who must change the temporary password', async () => {
     const roles = await admin.json('GET', '/api/admin/roles');

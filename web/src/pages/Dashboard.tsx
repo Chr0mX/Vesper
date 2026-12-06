@@ -4,7 +4,7 @@ import { Link } from '../lib/router';
 import { useSession } from '../lib/session';
 import type { Dashboard as DashboardData, Job } from '../lib/types';
 import { Icon } from '../components/Icon';
-import { Async, Badge, Empty, JobStatusBadge, LinkButton, Meter, Note, PageHeader, Section, Stat } from '../components/ui';
+import { Async, Badge, Empty, JobStatusBadge, LinkButton, Meter, Note, PageHeader, Section, Stat, StatList } from '../components/ui';
 
 export function JobRow({ job, admin }: { job: Job; admin?: boolean }) {
   const active = !['completed', 'failed', 'cancelled', 'queued'].includes(job.status);
@@ -71,48 +71,78 @@ export function DashboardPage() {
                 </ul>
               </Note>
             ) : null}
-            <div className="stats">
-              <Stat label="Active jobs" value={d.activeJobs} to="/jobs?status=active" />
-              <Stat label="Queued" value={d.queuedJobs} to="/jobs?status=queued" />
-              <Stat label="Failed" value={d.failedJobs} to="/jobs?status=failed" />
-              <Stat label="Signed IPAs" value={d.signed} to="/downloads" />
-              <Stat label="Uploaded IPAs" value={d.ipas} to="/ipas" />
-              <Stat label="Usable certificates" value={`${d.usableCertificates} / ${d.certificates}`} to="/certificates" />
-            </div>
             <div className="grid-2">
-              <Section title="Storage">
-                <div className="panel panel-body">
-                  <Meter
-                    label="Your files"
-                    value={d.storage.bytes}
-                    max={d.storage.quotaBytes || d.storage.bytes}
-                    detail={d.storage.quotaBytes ? `${bytes(d.storage.bytes)} of ${bytes(d.storage.quotaBytes)}` : `${bytes(d.storage.bytes)}, no quota`}
-                  />
-                </div>
+              <Section title="Overview">
+                <StatList label="Overview">
+                  <Stat label="Active jobs" value={d.activeJobs} to="/jobs?status=active" tone={d.activeJobs ? 'accent' : undefined} />
+                  <Stat label="Queued" value={d.queuedJobs} to="/jobs?status=queued" />
+                  <Stat label="Failed" value={d.failedJobs} to="/jobs?status=failed" tone={d.failedJobs ? 'danger' : undefined} />
+                  <Stat label="Signed IPAs" value={d.signed} to="/downloads" />
+                  <Stat label="Uploaded IPAs" value={d.ipas} to="/ipas" />
+                  <Stat label="Usable certificates" value={`${d.usableCertificates} of ${d.certificates}`} to="/certificates" />
+                </StatList>
               </Section>
-              {d.anisette ? (
-                <Section title="Anisette">
-                  <div className="panel panel-body">
-                    <div className="row-wrap">
-                      <Badge tone={d.anisette.healthy > 0 ? 'ok' : 'danger'}>{d.anisette.healthy > 0 ? `${d.anisette.healthy} healthy server${d.anisette.healthy === 1 ? '' : 's'}` : 'No healthy server'}</Badge>
-                      <span className="faint">Mode: {d.anisette.mode}</span>
+              <Section title="Status">
+                <ul className="list" aria-label="Status">
+                  <li>
+                    <div className="row">
+                      <span className="row-icon" aria-hidden>
+                        <Icon name="storage" size={18} />
+                      </span>
+                      <div className="row-main">
+                        <span className="row-title">Storage</span>
+                        <Meter
+                          label={<span className="visually-hidden">Your files</span>}
+                          value={d.storage.bytes}
+                          max={d.storage.quotaBytes || d.storage.bytes}
+                          detail={d.storage.quotaBytes ? `${bytes(d.storage.bytes)} of ${bytes(d.storage.quotaBytes)}` : `${bytes(d.storage.bytes)}, no quota`}
+                        />
+                      </div>
                     </div>
-                    {can('appleid.use') ? <Link to="/apple">Apple ID and Anisette</Link> : <Link to="/admin/anisette">Manage servers</Link>}
-                  </div>
-                </Section>
-              ) : null}
-              {d.admin ? (
-                <Section title="Server">
-                  <div className="panel panel-body">
-                    <div className="row-wrap">
-                      <Badge tone="accent">{d.admin.running} running</Badge>
-                      <Badge tone="info">{d.admin.queued} queued</Badge>
-                      <Badge>{d.admin.users} users</Badge>
-                    </div>
-                    <Link to="/admin/jobs">All signing jobs</Link>
-                  </div>
-                </Section>
-              ) : null}
+                  </li>
+                  {d.anisette ? (
+                    <li>
+                      <Link to={can('appleid.use') ? '/apple' : '/admin/anisette'} className="row">
+                        <span className="row-icon" aria-hidden>
+                          <Icon name="server" size={18} />
+                        </span>
+                        <div className="row-main">
+                          <span className="row-title">Anisette</span>
+                          <span className="row-sub">Mode: {d.anisette.mode}</span>
+                        </div>
+                        <div className="row-side">
+                          <Badge tone={d.anisette.healthy > 0 ? 'ok' : 'danger'}>{d.anisette.healthy > 0 ? `${d.anisette.healthy} healthy` : 'No healthy server'}</Badge>
+                          <span className="chev">
+                            <Icon name="chevron" size={16} />
+                          </span>
+                        </div>
+                      </Link>
+                    </li>
+                  ) : null}
+                  {d.admin ? (
+                    <li>
+                      <Link to="/admin/jobs" className="row">
+                        <span className="row-icon" aria-hidden>
+                          <Icon name="jobs" size={18} />
+                        </span>
+                        <div className="row-main">
+                          <span className="row-title">Server</span>
+                          <span className="row-sub">
+                            {d.admin.users} user{d.admin.users === 1 ? '' : 's'}
+                          </span>
+                        </div>
+                        <div className="row-side">
+                          <Badge tone="accent">{d.admin.running} running</Badge>
+                          <Badge tone="info">{d.admin.queued} queued</Badge>
+                          <span className="chev">
+                            <Icon name="chevron" size={16} />
+                          </span>
+                        </div>
+                      </Link>
+                    </li>
+                  ) : null}
+                </ul>
+              </Section>
             </div>
             <Section title="Recent activity" actions={<LinkButton to="/jobs" size="sm" variant="ghost">All history</LinkButton>}>
               {d.recentJobs.length ? (

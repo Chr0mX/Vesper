@@ -78,7 +78,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <div className="shell">
         <nav className="sidebar" aria-label="Main">
           <Link to="/" className="brand">
-            <img src="/icons/icon-192.png" alt="" width={32} height={32} />
+            <img src="/icons/favicon.svg" alt="" width={32} height={32} />
             Vesper
           </Link>
           <div className="nav-group">

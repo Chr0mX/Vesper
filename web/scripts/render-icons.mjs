@@ -1,26 +1,34 @@
-// Renders the PWA icons and iOS launch images from the owner-approved master
-// docs/brand/vesper-icon-1024.png (opaque black square; iOS applies its own corner mask).
-// Needs Playwright with Chromium, which is not a dependency of the app:
+// Renders the PWA icons, favicons and iOS launch images from the vector brand masters in
+// docs/brand: vesper-icon.svg (full-bleed square; iOS and Android apply their own corner mask),
+// vesper-tile.svg (rounded tile, for favicons) and vesper-symbol.svg (feather alone, for launch
+// images). Needs Playwright with Chromium, which is not a dependency of the app:
 //   npm i -D playwright && npx playwright install chromium && npm run icons -w web
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const master = path.resolve(process.env.VESPER_ICON_MASTER ?? path.join(here, '../../docs/brand/vesper-icon-1024.png'));
+const brand = path.resolve(here, '../../docs/brand');
 const out = path.resolve(process.env.VESPER_ICON_OUT ?? path.join(here, '../public/icons'));
-const src = `data:image/png;base64,${fs.readFileSync(master).toString('base64')}`;
+const svg = (name) => `data:image/svg+xml;base64,${fs.readFileSync(path.join(brand, name)).toString('base64')}`;
+const icon = svg('vesper-icon.svg');
+const tile = svg('vesper-tile.svg');
+const symbol = svg('vesper-symbol.svg');
+const font = pathToFileURL(path.resolve(here, '../../node_modules/@fontsource-variable/plus-jakarta-sans/files/plus-jakarta-sans-latin-wght-normal.woff2')).href;
 
-// [file, size, content scale, rounded corners]
+const INK = '#0B090A';
+
+// [file, size, source]
 const ICONS = [
-  ['icon-512.png', 512, 1, false],
-  ['icon-192.png', 192, 1, false],
-  ['apple-touch-icon.png', 180, 1, false],
-  // Maskable icons must keep their content inside the central 80% circle.
-  ['maskable-512.png', 512, 0.8, false],
-  ['favicon-32.png', 32, 1, true],
-  ['favicon-64.png', 64, 1, true],
+  ['icon-512.png', 512, icon],
+  ['icon-192.png', 192, icon],
+  ['apple-touch-icon.png', 180, icon],
+  // The feather stays inside the central 80% circle, so the full-bleed icon is also maskable.
+  ['maskable-512.png', 512, icon],
+  ['favicon-32.png', 32, tile],
+  ['favicon-64.png', 64, tile],
+  [path.join(brand, 'vesper-icon-1024.png'), 1024, icon],
 ];
 
 // Portrait iPhone and iPad screens: [pixel width, pixel height, CSS width, CSS height, pixel ratio].
@@ -46,27 +54,24 @@ fs.mkdirSync(path.join(out, 'launch'), { recursive: true });
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ deviceScaleFactor: 1 });
-  for (const [file, size, scale, rounded] of ICONS) {
+  for (const [file, size, src] of ICONS) {
     await page.setViewportSize({ width: size, height: size });
-    const inner = Math.round(size * scale);
-    const radius = rounded ? `border-radius:${Math.round(size * 0.225)}px;overflow:hidden;` : '';
-    await page.setContent(
-      `<html><body style="margin:0;background:transparent"><div style="width:${size}px;height:${size}px;background:${rounded ? 'transparent' : '#000'};display:flex;align-items:center;justify-content:center;${radius}">` +
-        `<img src="${src}" style="width:${inner}px;height:${inner}px;display:block"></div></body></html>`,
-    );
+    await page.setContent(`<html><body style="margin:0;background:transparent"><img src="${src}" style="width:${size}px;height:${size}px;display:block"></body></html>`);
     await page.waitForFunction(() => document.images[0]?.complete);
-    await page.screenshot({ path: path.join(out, file), omitBackground: true, clip: { x: 0, y: 0, width: size, height: size } });
+    const target = path.isAbsolute(file) ? file : path.join(out, file);
+    await page.screenshot({ path: target, omitBackground: true, clip: { x: 0, y: 0, width: size, height: size } });
   }
   await page.close();
   for (const [w, h, cw, ch, r] of LAUNCH) {
     const p = await browser.newPage({ viewport: { width: cw, height: ch }, deviceScaleFactor: r });
-    const m = Math.round(Math.min(cw, ch) * 0.42);
+    const m = Math.round(Math.min(cw, ch) * 0.34);
     await p.setContent(
-      `<html><body style="margin:0;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#000;` +
-        `font:600 ${Math.round(m * 0.13)}px -apple-system,system-ui,sans-serif;color:#ece9f7;letter-spacing:-0.01em">` +
-        `<img src="${src}" style="width:${m}px;height:${m}px;display:block"><div style="margin-top:${Math.round(m * 0.02)}px">Vesper</div></body></html>`,
+      `<html><head><style>@font-face{font-family:Brand;src:url(${font}) format('woff2');font-weight:200 800}</style></head>` +
+        `<body style="margin:0;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:${INK};` +
+        `font:700 ${Math.round(m * 0.17)}px Brand,-apple-system,system-ui,sans-serif;color:#F4F1FA;letter-spacing:0.14em">` +
+        `<img src="${symbol}" style="width:${m}px;height:${m}px;display:block"><div style="margin-top:${Math.round(m * 0.12)}px">VESPER</div></body></html>`,
     );
-    await p.waitForFunction(() => document.images[0]?.complete);
+    await p.waitForFunction(() => document.images[0]?.complete && document.fonts.status === 'loaded');
     await p.screenshot({ path: path.join(out, 'launch', `launch-${w}x${h}.png`) });
     await p.close();
   }

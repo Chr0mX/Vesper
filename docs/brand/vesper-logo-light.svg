@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 96" width="420" height="96" fill="none">
+  <g transform="translate(8, 8) scale(0.15625)">
+    <path fill-rule="evenodd" clip-rule="evenodd" d="M98 416C92 410 94 398 102 388C84 342 86 276 124 214C131 203 141 193 144 196C146 198 139 224 143 246C149 212 169 174 206 144C262 98 344 76 412 78C420 78 426 84 428 92C434 114 436 138 432 158C429 166 404 182 392 190C406 185 426 175 430 178C433 181 430 218 412 252C390 292 348 314 302 314C282 314 264 309 252 304C266 315 294 326 324 328C344 329 364 324 368 327C371 330 352 362 318 386C266 422 192 430 132 406C120 416 105 422 98 416ZM103 411C166 344 268 244 386 136C389 133 392 136 389 140C276 254 176 354 111 417C107 420 100 414 103 411Z" fill="currentColor"/>
+  </g>
+  <text x="108" y="61" fill="currentColor" font-family="'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif" font-size="38" font-weight="700" letter-spacing="0.14em">VESPER</text>
+</svg>

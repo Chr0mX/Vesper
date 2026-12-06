@@ -14,6 +14,9 @@ import { ALL_PERMISSIONS, PERMISSIONS, isPermission } from '../security/permissi
 import { now } from '../db.js';
 import { USERNAME_RE } from './auth.js';
 import { webRoot } from '../app.js';
+import { setConfiguredPort } from '../config.js';
+import { portAvailable } from '../http/listener.js';
+import { updateFirewallPort } from '../util/firewall.js';
 
 function temporaryPassword(): string {
   // 16 characters from an unambiguous alphabet, grouped for reading aloud.
@@ -235,7 +238,27 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext) {
         dataDir: c.dataDir, paths: c.paths, server: c.server, tls: { mode: c.tls.mode, extraNames: c.tls.extraNames, certFile: c.tls.certFile }, limits: c.limits, retention: c.retention,
         keyProvider: ctx.keyProviderDescription,
       },
+      listeningPort: ctx.server?.port ?? null,
     };
+  });
+
+  /** Moves the app to another port now and saves it for the next start. */
+  app.put('/api/admin/server/port', async (req) => {
+    requirePerm(req, 'admin.settings');
+    const port = int(body(req).port, 'Port', { min: 1, max: 65535 });
+    const server = ctx.server;
+    if (!server) throw conflict('The port can only be changed on a running server.');
+    const previous = server.port;
+    if (port !== previous) {
+      if (!(await portAvailable(ctx.cfg.server.host, port))) {
+        throw conflict(`Port ${port} is in use by another program, or needs administrator rights. Choose another port.`);
+      }
+      await server.move(port);
+      setConfiguredPort(port, server.configFile);
+      audit(db, actorOf(req), 'server.port', { type: 'settings' }, { from: previous, to: port });
+    }
+    const firewall = port === previous ? 'unchanged' : await updateFirewallPort(port);
+    return { port, previous, firewall };
   });
 
   app.put('/api/admin/settings', async (req) => {

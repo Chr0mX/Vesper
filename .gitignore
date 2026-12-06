@@ -21,6 +21,7 @@ credentials/
 *.deb
 *.dylib
 *.tipa
+# Runtime data, <repository>/data: keys, database, uploads, logs, backups
 data/
 storage/
 uploads/

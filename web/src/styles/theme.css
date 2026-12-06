@@ -2,10 +2,12 @@
  * Vesper theme: the one place for shared values. Pages and components use these
  * custom properties only. Spacing stands on a 4px base; type sizes are in rem so
  * they follow the reader's own text-size setting. Colours come in a light and a
- * dark scheme that follow the system; the accent is taken from the icon's feather.
+ * dark scheme that follow the system; the accent and the gradient come from the feather brand mark.
  */
 :root {
   --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, Roboto, 'Helvetica Neue', Arial, sans-serif;
+  /* Brand typeface for headings and the wordmark; self-hosted, so it works offline. */
+  --font-display: 'Plus Jakarta Sans Variable', var(--font);
   --font-mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
 
   /* Spacing: multiples of 4px. */
@@ -49,21 +51,28 @@
 
   --dur: 160ms;
 
+  /* Brand: the feather's navy-indigo-violet gradient on ink. Decorative only; text never sits on it. */
+  --brand-ink: #0b090a;
+  --brand-gradient: linear-gradient(135deg, #103b89 0%, #422eab 52%, #bf3cee 100%);
+  /* Primary buttons: the navy-to-violet part of the gradient, where white text keeps 7:1 or more. */
+  --primary-bg: linear-gradient(135deg, #103b89 0%, #422eab 55%, #6b35c9 100%);
+  --primary-text: #ffffff;
+
   /* Light scheme. */
-  --bg: #f6f6f9;
+  --bg: #f7f6fa;
   --surface: #ffffff;
-  --surface-2: #f0eff5;
-  --surface-hover: #ebe9f3;
-  --border: #e1dfea;
-  --border-strong: #c9c6d6;
-  --text: #16151d;
-  --text-2: #55536a;
-  --text-3: #75738a;
-  --accent: #5b3fd0;
-  --accent-hover: #4d33bd;
+  --surface-2: #f1eff6;
+  --surface-hover: #ece9f4;
+  --border: #e4e1ec;
+  --border-strong: #cbc7d8;
+  --text: #121016;
+  --text-2: #555066;
+  --text-3: #6e6a7c;
+  --accent: #422eab;
+  --accent-hover: #36238f;
   --accent-text: #ffffff;
-  --accent-soft: #ece8fd;
-  --accent-soft-text: #4a32b5;
+  --accent-soft: #eeeafb;
+  --accent-soft-text: #3a2799;
   --ok: #17784b;
   --ok-soft: #e2f4ea;
   --warn: #935200;
@@ -74,29 +83,28 @@
   --danger-soft: #fce6e8;
   --info: #1f5fbf;
   --info-soft: #e3edfb;
-  --focus: #6d4ce0;
-  --overlay: rgba(14, 13, 20, 0.45);
-  --shadow: 0 8px 28px rgba(20, 16, 40, 0.14);
-  --brand-gradient: linear-gradient(135deg, #203291 0%, #5e2fb6 60%, #b839e9 100%);
+  --focus: #5b45d6;
+  --overlay: rgba(11, 9, 10, 0.45);
+  --shadow: 0 8px 28px rgba(16, 12, 40, 0.14);
   color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #000000;
-    --surface: #111116;
-    --surface-2: #1a1a21;
-    --surface-hover: #22222b;
-    --border: #26262f;
-    --border-strong: #3a3a46;
-    --text: #ecebf3;
-    --text-2: #a9a8b8;
-    --text-3: #868597;
-    --accent: #8a6dff;
-    --accent-hover: #9b82ff;
-    --accent-text: #ffffff;
-    --accent-soft: #231c40;
-    --accent-soft-text: #c4b6ff;
+    --bg: #0b090a;
+    --surface: #141217;
+    --surface-2: #1c1a21;
+    --surface-hover: #24212b;
+    --border: #2a2731;
+    --border-strong: #3d3946;
+    --text: #f4f1fa;
+    --text-2: #b3aec0;
+    --text-3: #8d889b;
+    --accent: #a897ff;
+    --accent-hover: #baadff;
+    --accent-text: #0b090a;
+    --accent-soft: #221b3d;
+    --accent-soft-text: #c9beff;
     --ok: #46d394;
     --ok-soft: #0f2a1e;
     --warn: #f2b14c;
@@ -107,7 +115,7 @@
     --danger-soft: #34151a;
     --info: #7aaeff;
     --info-soft: #132238;
-    --focus: #a48cff;
+    --focus: #a897ff;
     --overlay: rgba(0, 0, 0, 0.6);
     --shadow: 0 10px 32px rgba(0, 0, 0, 0.55);
     color-scheme: dark;

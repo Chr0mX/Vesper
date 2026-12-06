@@ -1,27 +1,26 @@
 <#
 .SYNOPSIS
-    Installs or updates Vesper on this Windows machine.
+    Installs or updates Vesper in this repository folder.
 
 .DESCRIPTION
-    Installs the Node.js dependencies, builds the server and the web app, creates the data
-    folder (readable only by SYSTEM, Administrators and you), writes the configuration file and
-    remembers the data folder for the other scripts. Existing data and configuration are kept,
-    so the script is also the update step after pulling a new version.
+    Installs the Node.js dependencies, builds the server and the web app, creates the data folder
+    <repository>\data (readable only by SYSTEM, Administrators and you; ignored by git) and writes
+    the configuration file there. Existing data and configuration are kept, so the script is also
+    the update step after pulling a new version. start.bat runs it for you when needed.
 
-    Optional: -StartAtBoot registers the background task, -OpenFirewall allows the ports on
-    private networks. Both can also be done later with their own scripts.
-
-.EXAMPLE
-    powershell -ExecutionPolicy Bypass -File scripts\windows\install.ps1
+    -Port sets the port of the app and the device trust page (default 1738; the configured port
+    is kept on updates). -StartAtBoot registers the background task, -OpenFirewall allows the port
+    on private networks. Both can also be done later with their own scripts.
 
 .EXAMPLE
-    powershell -ExecutionPolicy Bypass -File scripts\windows\install.ps1 -DataDir D:\Vesper -HttpsPort 443 -HttpPort 80 -StartAtBoot -OpenFirewall
+    powershell -ExecutionPolicy Bypass -File scripts\windows\install.ps1 -StartAtBoot -OpenFirewall
+
+.EXAMPLE
+    powershell -ExecutionPolicy Bypass -File scripts\windows\install.ps1 -Port 8443
 #>
 [CmdletBinding()]
 param(
-    [string]$DataDir,
-    [ValidateRange(1, 65535)][int]$HttpPort = 8080,
-    [ValidateRange(1, 65535)][int]$HttpsPort = 8443,
+    [ValidateRange(1, 65535)][int]$Port = 0,
     [switch]$StartAtBoot,
     [switch]$OpenFirewall,
     [switch]$SkipBuild
@@ -30,12 +29,11 @@ param(
 . (Join-Path $PSScriptRoot '_common.ps1')
 
 Assert-Admin 'Installing Vesper'
-$node = Get-NodeExe
+$null = Get-NodeExe
 $npm = (Get-Command npm.cmd -ErrorAction SilentlyContinue)
 if (-not $npm) { throw 'npm was not found next to Node.js. Reinstall Node.js with the default options.' }
-$DataDir = Resolve-DataDir $DataDir
-Write-Host "Vesper repository: $script:RepoRoot"
-Write-Host "Data folder:       $DataDir"
+Write-Host "Vesper folder: $script:RepoRoot"
+Write-Host "Data folder:   $script:DataDir"
 
 $task = Get-VesperTask
 $wasRunning = $task -and $task.State -eq 'Running'
@@ -58,52 +56,40 @@ if (-not $SkipBuild) {
 }
 Assert-Built
 
-# Data folder: only SYSTEM (the background task), Administrators and the installing account may
-# open it. It holds the encrypted key store, the database and uploads. Applied on every run, so a
-# folder created beforehand is restricted too; inherited permissions are removed.
-New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
-$me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-Invoke-Native 'icacls.exe' @($DataDir, '/inheritance:r', '/grant:r', '*S-1-5-18:(OI)(CI)F', '*S-1-5-32-544:(OI)(CI)F', "*$($me):(OI)(CI)F") 'Restricting the data folder'
+Set-DataDirAccess
 
-# The other scripts and the background task find the data folder through these.
-[Environment]::SetEnvironmentVariable('VESPER_DATA_DIR', $DataDir, 'Machine')
-$env:VESPER_DATA_DIR = $DataDir
-$envFile = Get-EnvFile $DataDir
-$utf8 = New-Object System.Text.UTF8Encoding($false)
-[IO.File]::WriteAllText($envFile, "VESPER_DATA_DIR=$DataDir`nVESPER_LOG_FILE=1`n", $utf8)
-
-# Configuration file: written with the defaults on first install, then only the ports are set.
-Invoke-Native $node @('--disable-warning=ExperimentalWarning', $script:CliEntry, 'init-config') 'Writing the configuration file'
-$configFile = Join-Path $DataDir 'vesper.config.json'
-$setPorts = @'
-const fs = require('fs');
-const [file, http, https] = process.argv.slice(1);
-const cfg = JSON.parse(fs.readFileSync(file, 'utf8'));
-cfg.server = cfg.server || {};
-cfg.server.httpPort = Number(http);
-cfg.server.httpsPort = Number(https);
-fs.writeFileSync(file, JSON.stringify(cfg, null, 2) + '\n');
-'@
-Invoke-Native $node @('-e', $setPorts, $configFile, "$HttpPort", "$HttpsPort") 'Setting the ports'
-
-if ($StartAtBoot) {
-    & (Join-Path $PSScriptRoot 'register-task.ps1') -DataDir $DataDir
-} elseif ($wasRunning) {
-    Start-ScheduledTask -TaskName $script:TaskName
-    Write-Host 'The Vesper task was started again.'
+# Earlier versions pointed every process at C:\ProgramData\Vesper through this machine variable.
+# Node gives an existing variable priority over the env file, so it has to go.
+$machineDir = [Environment]::GetEnvironmentVariable('VESPER_DATA_DIR', 'Machine')
+if ($machineDir) {
+    [Environment]::SetEnvironmentVariable('VESPER_DATA_DIR', $null, 'Machine')
+    Write-Warning "Removed the machine variable VESPER_DATA_DIR ($machineDir). Data in that folder is not used any more; cleanup-old.bat moves or deletes it."
 }
-if ($OpenFirewall) {
-    & (Join-Path $PSScriptRoot 'firewall.ps1') -DataDir $DataDir
+$env:VESPER_DATA_DIR = $script:DataDir
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+[IO.File]::WriteAllText($script:EnvFile, "VESPER_DATA_DIR=$($script:DataDir)`nVESPER_LOG_FILE=1`n", $utf8)
+
+Invoke-VesperCli @('init-config') 'Writing the configuration file'
+if ($Port -gt 0) {
+    Invoke-VesperCli @('set-port', "$Port") 'Setting the port'
+}
+$Port = Get-VesperPort
+
+if ($StartAtBoot -or $task) {
+    # Registering again also points an older task at this folder.
+    & (Join-Path $PSScriptRoot 'register-task.ps1') -NoStart:(-not ($StartAtBoot -or $wasRunning))
+}
+if ($OpenFirewall -or (Get-FirewallPorts).Count -gt 0) {
+    & (Join-Path $PSScriptRoot 'firewall.ps1')
 }
 
 Write-Host ''
 Write-Host 'Vesper is installed.' -ForegroundColor Green
-Write-Host "  Configuration: $configFile"
-if (-not $StartAtBoot -and -not $wasRunning) {
-    Write-Host '  Start it now:   powershell -ExecutionPolicy Bypass -File scripts\windows\run.ps1'
-    Write-Host '  Start at boot:  powershell -ExecutionPolicy Bypass -File scripts\windows\register-task.ps1'
+Write-Host "  Configuration: $($script:ConfigFile)"
+Write-Host "  Address:       $(Get-VesperUrl $Port)"
+if (-not $StartAtBoot -and -not $task) {
+    Write-Host '  Start it:      start.bat'
 }
-if (-not $OpenFirewall) {
-    Write-Host '  LAN access:     powershell -ExecutionPolicy Bypass -File scripts\windows\firewall.ps1'
+if ((Get-OldInstallItems).Count -gt 0) {
+    Write-Warning 'Parts of an older installation are still on this PC. Run cleanup-old.bat to remove them.'
 }
-Write-Host "  Then open https://localhost:$HttpsPort/ on this PC to create the administrator account."

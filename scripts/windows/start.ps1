@@ -5,17 +5,22 @@
 .DESCRIPTION
     - Not installed yet (or -Install): asks for administrator rights once and runs install.ps1
       with -OpenFirewall in a separate window, then continues.
-    - Background task registered (register-task.ps1): starts the task if it is not running,
-      asking for administrator rights if Windows requires them.
+    - -Port <n>: changes the port (default 1738) before starting. The port can also be changed
+      while Vesper runs, under System settings > Port.
+    - The firewall rule follows the configured port; if they differ, it is updated (this asks for
+      administrator rights).
+    - Background task registered (register-task.ps1): starts or restarts the task.
     - Otherwise: runs the server in this window. Press Ctrl+C to stop it.
 
     The browser opens once the server accepts connections, unless -NoBrowser is given.
 #>
 [CmdletBinding()]
 param(
+    [ValidateRange(0, 65535)][int]$Port = 0,
     [switch]$Install,
     [switch]$NoBrowser,
-    [switch]$ElevatedInstall
+    [switch]$ElevatedInstall,
+    [switch]$ElevatedFirewall
 )
 
 . (Join-Path $PSScriptRoot '_common.ps1')
@@ -28,16 +33,16 @@ function Invoke-Elevated([string]$Arguments, [switch]$Hidden) {
     try {
         $p = Start-Process @options
     } catch [System.ComponentModel.Win32Exception] {
-        if ($_.Exception.NativeErrorCode -eq 1223) { throw 'Administrator rights were declined, so Vesper was not changed.' }
+        if ($_.Exception.NativeErrorCode -eq 1223) { throw 'Administrator rights were declined, so nothing was changed.' }
         throw
     }
     return $p.ExitCode
 }
 
-function Test-Port([int]$Port) {
+function Test-Port([int]$Number) {
     $client = New-Object System.Net.Sockets.TcpClient
     try {
-        $attempt = $client.ConnectAsync('127.0.0.1', $Port)
+        $attempt = $client.ConnectAsync('127.0.0.1', $Number)
         return ($attempt.Wait(500) -and $client.Connected)
     } catch {
         return $false
@@ -46,18 +51,14 @@ function Test-Port([int]$Port) {
     }
 }
 
-# The HTTPS listener starts before the HTTP one, so once HTTP answers the HTTPS state is final.
-function Wait-VesperUrl($Ports, [int]$Seconds, $Process) {
+function Wait-Port([int]$Number, [int]$Seconds, $Process) {
     $deadline = (Get-Date).AddSeconds($Seconds)
     while ((Get-Date) -lt $deadline) {
-        if ($Process -and $Process.HasExited) { return $null }
-        if (Test-Port $Ports.Http) {
-            if (Test-Port $Ports.Https) { return "https://localhost:$($Ports.Https)/" }
-            return "http://localhost:$($Ports.Http)/"
-        }
+        if ($Process -and $Process.HasExited) { return $false }
+        if (Test-Port $Number) { return $true }
         Start-Sleep -Milliseconds 500
     }
-    return $null
+    return $false
 }
 
 function Open-Browser([string]$Url) {
@@ -66,79 +67,105 @@ function Open-Browser([string]$Url) {
     Start-Process $Url
 }
 
-# Second stage: runs in the elevated window opened below.
-if ($ElevatedInstall) {
+# Second stages: run in the elevated windows opened below.
+if ($ElevatedInstall -or $ElevatedFirewall) {
     try {
-        & (Join-Path $PSScriptRoot 'install.ps1') -OpenFirewall
+        if ($ElevatedInstall) {
+            $installArgs = @{ OpenFirewall = $true }
+            if ($Port -gt 0) { $installArgs.Port = $Port }
+            & (Join-Path $PSScriptRoot 'install.ps1') @installArgs
+        } else {
+            & (Join-Path $PSScriptRoot 'firewall.ps1')
+        }
         exit 0
     } catch {
         Write-Host ''
-        Write-Host "Installation failed: $($_.Exception.Message)" -ForegroundColor Red
+        Write-Host "Failed: $($_.Exception.Message)" -ForegroundColor Red
         Read-Host 'Press Enter to close this window'
         exit 1
     }
 }
 
 $null = Get-NodeExe
-$DataDir = Resolve-DataDir ''
-$envFile = Get-EnvFile $DataDir
-$built = (Test-Path -LiteralPath $script:ServerEntry) -and (Test-Path -LiteralPath $script:WebIndex)
+$portChanged = $false
+$old = @(Get-OldInstallItems | Where-Object { $_.Kind -ne 'firewall' })
+if ($old.Count -gt 0) {
+    Write-Warning 'An older Vesper installation left these behind (run cleanup-old.bat to move or remove them):'
+    foreach ($item in $old) { Write-Warning "  $($item.Detail)" }
+}
 
-if ($Install -or -not $built -or -not (Test-Path -LiteralPath $envFile)) {
-    Write-Host 'Vesper needs to be installed or rebuilt. Windows will ask for administrator rights;'
+if ($Install -or -not (Test-Installed)) {
+    Write-Host 'Vesper needs to be installed or rebuilt. Windows asks for administrator rights;'
     Write-Host 'the installation runs in a separate window and takes a few minutes.'
     if (Test-Admin) {
-        & (Join-Path $PSScriptRoot 'install.ps1') -OpenFirewall
+        $installArgs = @{ OpenFirewall = $true }
+        if ($Port -gt 0) { $installArgs.Port = $Port }
+        & (Join-Path $PSScriptRoot 'install.ps1') @installArgs
     } else {
-        $code = Invoke-Elevated "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -ElevatedInstall"
+        $portArg = if ($Port -gt 0) { " -Port $Port" } else { '' }
+        $code = Invoke-Elevated "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -ElevatedInstall$portArg"
         if ($null -ne $code -and $code -ne 0) { throw "The installation did not finish (exit code $code)." }
     }
-    # install.ps1 stores the data folder in the machine environment; read it again.
-    $DataDir = Resolve-DataDir ''
-    $envFile = Get-EnvFile $DataDir
+    if (-not (Test-Installed)) { throw "Vesper is still not installed in $($script:RepoRoot). See the installation window for the error." }
     Write-Host 'Installation finished.' -ForegroundColor Green
+} elseif ($Port -gt 0 -and $Port -ne (Get-VesperPort)) {
+    Invoke-VesperCli @('set-port', "$Port") 'Setting the port'
+    $portChanged = $true
 }
-Assert-Built
-if (-not (Test-Path -LiteralPath $envFile)) {
-    throw "No Vesper configuration was found in $DataDir after installing."
+$Port = Get-VesperPort
+$url = Get-VesperUrl $Port
+
+# The firewall rule must allow the configured port, also after a change in System settings.
+$fwPorts = @(Get-FirewallPorts)
+if ($fwPorts.Count -gt 0 -and ($fwPorts.Count -ne 1 -or $fwPorts[0] -ne [string]$Port)) {
+    Write-Host "Updating the firewall rule to port $Port..."
+    if (Test-Admin) {
+        & (Join-Path $PSScriptRoot 'firewall.ps1')
+    } else {
+        try {
+            $null = Invoke-Elevated "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -ElevatedFirewall"
+        } catch {
+            Write-Warning "The firewall rule was not updated: $($_.Exception.Message) Other devices may not reach port $Port."
+        }
+    }
 }
-$ports = Get-VesperPorts $DataDir
 
 $task = Get-VesperTask
 if ($task) {
-    if ($task.State -ne 'Running') {
-        Write-Host "Starting the Vesper background task..."
+    $restart = $task.State -eq 'Running' -and $portChanged
+    if ($task.State -ne 'Running' -or $restart) {
+        Write-Host ($(if ($restart) { 'Restarting the Vesper background task on the new port...' } else { 'Starting the Vesper background task...' }))
+        $command = "$(if ($restart) { "Stop-ScheduledTask -TaskName $($script:TaskName); Start-Sleep -Seconds 2; " } else { '' })Start-ScheduledTask -TaskName $($script:TaskName)"
         try {
-            Start-ScheduledTask -TaskName $script:TaskName
+            Invoke-Expression $command
         } catch {
-            $code = Invoke-Elevated "-NoProfile -Command Start-ScheduledTask -TaskName $($script:TaskName)" -Hidden
+            $code = Invoke-Elevated "-NoProfile -Command $command" -Hidden
             if ($null -ne $code -and $code -ne 0) { throw "Starting the background task failed (exit code $code)." }
         }
     } else {
         Write-Host 'The Vesper background task is already running.'
     }
-    $url = Wait-VesperUrl $ports 60 $null
-    if (-not $url) {
-        throw "Vesper did not answer on port $($ports.Http) within 60 seconds. Check $(Join-Path $DataDir 'logs\server.log')."
+    if (-not (Wait-Port $Port 60 $null)) {
+        throw "Vesper did not answer on port $Port within 60 seconds. Check $(Join-Path $script:DataDir 'logs\server.log')."
     }
-    Write-Host "Vesper is running in the background. Stop it with: Stop-ScheduledTask -TaskName $($script:TaskName)"
+    Write-Host "Vesper is running in the background at $url"
+    Write-Host "Stop it with: Stop-ScheduledTask -TaskName $($script:TaskName)"
     Open-Browser $url
     exit 0
 }
 
-foreach ($port in $ports.Https, $ports.Http) {
-    if (Test-Port $port) {
-        throw "Another program is already listening on port $port. If Vesper is already running in another window, use that one, or close it first."
-    }
+if (Test-Port $Port) {
+    throw "Another program is already listening on port $Port. If Vesper is already running in another window, use that one. Otherwise choose another port: start.bat -Port <number>"
 }
 
-Write-Host "Data folder: $DataDir"
-Write-Host 'Starting Vesper in this window. Press Ctrl+C to stop it.'
+Write-Host "Data folder: $($script:DataDir)"
+Write-Host "Starting Vesper at $url in this window. Press Ctrl+C to stop it."
 Write-Host ''
-$nodeArgs = "`"--env-file=$envFile`" --disable-warning=ExperimentalWarning `"$($script:ServerEntry)`""
+# A variable left by an older version would win over the env file.
+$env:VESPER_DATA_DIR = $script:DataDir
+$nodeArgs = "`"--env-file=$($script:EnvFile)`" --disable-warning=ExperimentalWarning `"$($script:ServerEntry)`""
 $server = Start-Process -FilePath (Get-NodeExe) -ArgumentList $nodeArgs -WorkingDirectory $script:ServerDir -NoNewWindow -PassThru
 $null = $server.Handle  # keeps the handle open so ExitCode is available after exit
-$url = Wait-VesperUrl $ports 60 $server
-Open-Browser $url
+if (Wait-Port $Port 60 $server) { Open-Browser $url }
 $server.WaitForExit()
 exit $server.ExitCode

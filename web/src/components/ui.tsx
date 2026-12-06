@@ -285,19 +285,39 @@ export function Async<T>({ value, children, empty }: { value: { data: T | undefi
   );
 }
 
-export function Stat({ label, value, to }: { label: ReactNode; value: ReactNode; to?: string }) {
+/** Grouped list of figures: one surface with a row per figure, label on the left and value on the right. */
+export function StatList({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <ul className="list stat-list" aria-label={label}>
+      {children}
+    </ul>
+  );
+}
+
+export function Stat({ label, value, to, tone }: { label: ReactNode; value: ReactNode; to?: string; tone?: Tone }) {
   const body = (
     <>
-      <span className="value">{value}</span>
-      <span className="label">{label}</span>
+      <span className="row-main">
+        <span className="stat-label">{label}</span>
+      </span>
+      <span className={`stat-value${tone ? ` ${tone}` : ''}`}>{value}</span>
+      {to ? (
+        <span className="chev" aria-hidden>
+          <Icon name="chevron" size={16} />
+        </span>
+      ) : null}
     </>
   );
-  return to ? (
-    <Link to={to} className="stat">
-      {body}
-    </Link>
-  ) : (
-    <div className="stat">{body}</div>
+  return (
+    <li>
+      {to ? (
+        <Link to={to} className="row stat-row">
+          {body}
+        </Link>
+      ) : (
+        <div className="row stat-row">{body}</div>
+      )}
+    </li>
   );
 }
 

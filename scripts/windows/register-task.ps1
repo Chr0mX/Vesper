@@ -5,7 +5,7 @@
 .DESCRIPTION
     Registers a Task Scheduler task named "Vesper" that runs node.exe as SYSTEM. Node is started
     directly, without a wrapper, so stopping the task stops the server. Output goes to
-    <data folder>\logs\server.log (rotated at 10 MB).
+    <repository>\data\logs\server.log (rotated at 10 MB).
 
     Manage it with:
       Start-ScheduledTask -TaskName Vesper
@@ -15,7 +15,6 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$DataDir,
     [switch]$NoStart
 )
 
@@ -24,10 +23,9 @@ param(
 Assert-Admin 'Registering the background task'
 $node = Get-NodeExe
 Assert-Built
-$DataDir = Resolve-DataDir $DataDir
-$envFile = Get-EnvFile $DataDir
+$envFile = $script:EnvFile
 if (-not (Test-Path -LiteralPath $envFile)) {
-    throw "No Vesper installation was found in $DataDir. Run scripts\windows\install.ps1 first, or pass -DataDir."
+    throw "Vesper is not installed in $($script:RepoRoot) yet. Run start.bat first."
 }
 if ($node -like "$env:USERPROFILE*") {
     Write-Warning "Node.js is installed in your user profile ($node). The task runs as SYSTEM and uses this path; if a Node version manager later moves or removes it, the task will not start. The installer from nodejs.org puts Node in Program Files."
@@ -57,15 +55,15 @@ Write-Host "Registered the scheduled task '$($script:TaskName)'. It starts at ev
 
 if (-not $NoStart) {
     Start-ScheduledTask -TaskName $script:TaskName
-    $ports = Get-VesperPorts $DataDir
+    $port = Get-VesperPort
     $ok = $false
     for ($i = 0; $i -lt 30 -and -not $ok; $i++) {
         Start-Sleep -Seconds 1
-        $ok = [bool](Get-NetTCPConnection -State Listen -LocalPort $ports.Https -ErrorAction SilentlyContinue)
+        $ok = [bool](Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue)
     }
     if ($ok) {
-        Write-Host "Vesper is running: https://localhost:$($ports.Https)/"
+        Write-Host "Vesper is running: $(Get-VesperUrl $port)"
     } else {
-        Write-Warning "Vesper did not start listening on port $($ports.Https) within 30 seconds. Check $(Join-Path $DataDir 'logs\server.log')."
+        Write-Warning "Vesper did not start listening on port $port within 30 seconds. Check $(Join-Path $script:DataDir 'logs\server.log')."
     }
 }

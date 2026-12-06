@@ -87,9 +87,11 @@ h1[tabindex='-1']:focus {
   gap: var(--s-3);
   padding: 0 var(--s-2);
   color: var(--text);
+  font-family: var(--font-display);
   font-weight: var(--w-bold);
-  font-size: var(--t-section);
-  letter-spacing: -0.01em;
+  font-size: var(--t-body);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
 }
 .brand:hover {
   text-decoration: none;
@@ -97,7 +99,6 @@ h1[tabindex='-1']:focus {
 .brand img {
   width: 32px;
   height: 32px;
-  border-radius: 22.5%;
 }
 .nav-group {
   display: flex;
@@ -127,9 +128,22 @@ h1[tabindex='-1']:focus {
   color: var(--text);
   text-decoration: none;
 }
+.nav-link {
+  position: relative;
+}
 .nav-link[aria-current='page'] {
   background: var(--accent-soft);
   color: var(--accent-soft-text);
+}
+.nav-link[aria-current='page']::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: var(--r-full);
+  background: var(--brand-gradient);
 }
 .nav-link svg {
   flex: 0 0 auto;
@@ -229,6 +243,7 @@ h1[tabindex='-1']:focus {
   min-width: 0;
 }
 .page-header h1 {
+  font-family: var(--font-display);
   font-size: var(--t-title);
   font-weight: var(--w-bold);
   line-height: var(--lh-tight);
@@ -267,6 +282,7 @@ h1[tabindex='-1']:focus {
   gap: var(--s-2) var(--s-4);
 }
 .section-head h2 {
+  font-family: var(--font-display);
   font-size: var(--t-section);
   font-weight: var(--w-semibold);
   line-height: var(--lh-tight);
@@ -466,34 +482,137 @@ table.data td.nowrap {
 
 /* ------------------------------------------------------------------- stats */
 
-.stats {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: var(--s-3);
+/* Figures as rows of one grouped list: label left, value right. */
+.stat-row {
+  min-height: 48px;
+  padding-block: var(--s-2);
 }
-.stat {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s-1);
-  padding: var(--s-4);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--r-lg);
+.stat-label {
+  color: var(--text-2);
+}
+.stat-value {
+  font-weight: var(--w-semibold);
+  font-variant-numeric: tabular-nums;
   color: var(--text);
 }
-a.stat:hover {
-  border-color: var(--border-strong);
-  text-decoration: none;
+.stat-value.accent {
+  color: var(--accent);
 }
-.stat .value {
-  font-size: var(--t-stat);
-  font-weight: var(--w-bold);
-  line-height: var(--lh-tight);
-  font-variant-numeric: tabular-nums;
+.stat-value.danger {
+  color: var(--danger);
 }
-.stat .label {
+.row-icon {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--accent-soft);
+  color: var(--accent-soft-text);
+}
+.row-main .meter {
+  margin-top: var(--s-1);
+}
+
+/* Toolbars above lists: filter and search. */
+.list-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+}
+.list-toolbar .search {
+  flex: 1 1 220px;
+  max-width: 360px;
+}
+.group-title {
+  font-size: var(--t-small);
+  font-weight: var(--w-semibold);
+  color: var(--text-2);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.inline-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  padding-top: var(--s-4);
+  border-top: 1px solid var(--border);
+}
+
+/* Anisette server list. */
+.server-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-3);
+  padding: var(--s-3) var(--s-4);
+}
+.server-row.off .row-title,
+.server-row.off .row-sub {
+  color: var(--text-3);
+}
+.server-row .row-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  white-space: normal;
+}
+.health-dot {
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+  margin-top: 7px;
+  border-radius: var(--r-full);
+  background: var(--text-3);
+}
+.health-dot.ok {
+  background: var(--ok);
+}
+.health-dot.warn {
+  background: var(--warn);
+}
+.health-dot.danger {
+  background: var(--danger);
+}
+.server-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1) var(--s-3);
+  margin-top: var(--s-1);
   color: var(--text-2);
   font-size: var(--t-small);
+  font-variant-numeric: tabular-nums;
+}
+.row-error {
+  color: var(--danger);
+  font-size: var(--t-small);
+  overflow-wrap: anywhere;
+}
+.server-actions {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--s-2);
+  max-width: 50%;
+}
+@media (max-width: 700px) {
+  .server-row {
+    flex-wrap: wrap;
+  }
+  .server-row .row-main {
+    flex-basis: calc(100% - 24px);
+  }
+  .server-actions {
+    max-width: none;
+    width: 100%;
+    justify-content: flex-start;
+    padding-left: 22px;
+  }
 }
 
 /* ------------------------------------------------------------------ badges */
@@ -561,11 +680,11 @@ a.stat:hover {
   text-decoration: none;
 }
 .btn.primary {
-  background: var(--accent);
-  color: var(--accent-text);
+  background: var(--primary-bg);
+  color: var(--primary-text);
 }
 .btn.primary:hover:not(:disabled) {
-  background: var(--accent-hover);
+  filter: brightness(1.12);
 }
 .btn.secondary {
   background: var(--surface);
@@ -859,11 +978,11 @@ progress::-webkit-progress-bar {
   border-radius: var(--r-full);
 }
 progress::-webkit-progress-value {
-  background: var(--accent);
+  background: var(--brand-gradient);
   border-radius: var(--r-full);
 }
 progress::-moz-progress-bar {
-  background: var(--accent);
+  background: var(--brand-gradient);
 }
 .meter {
   display: flex;
@@ -906,6 +1025,7 @@ dialog.dialog::backdrop {
   padding: var(--s-4) var(--s-4) 0 var(--s-5);
 }
 .dialog-head h2 {
+  font-family: var(--font-display);
   font-size: var(--t-section);
   font-weight: var(--w-semibold);
 }
@@ -1001,9 +1121,9 @@ dialog.dialog::backdrop {
 .auth-brand img {
   width: 72px;
   height: 72px;
-  border-radius: 22.5%;
 }
 .auth-brand h1 {
+  font-family: var(--font-display);
   font-size: var(--t-title);
   font-weight: var(--w-bold);
   letter-spacing: -0.015em;
@@ -1170,4 +1290,62 @@ pre.json {
   background: var(--border);
   border: 0;
   margin: 0;
+}
+
+.input.narrow {
+  max-width: 12rem;
+}
+
+/* ------------------------------------------------- touch and motion */
+
+/* Pressed feedback: hover never fires on a touch screen. */
+.btn:active:not(:disabled),
+.icon-btn:active,
+.segmented button:active {
+  filter: brightness(0.92);
+}
+a.row:active,
+button.row:active,
+.nav-link:active,
+.tabbar a:active {
+  background: var(--surface-hover);
+}
+
+/* Touch screens (iPhone, iPad with the sidebar): every control at least 44px high. */
+@media (pointer: coarse) {
+  .btn.sm,
+  .segmented button,
+  .nav-link {
+    min-height: var(--h-control);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Native file pickers: a full-size, themed button. */
+input[type='file'] {
+  min-height: var(--h-control);
+  font: inherit;
+  font-size: var(--t-small);
+  color: var(--text-2);
+  max-width: 100%;
+}
+input[type='file']::file-selector-button {
+  min-height: var(--h-control);
+  margin-right: var(--s-3);
+  padding: 0 var(--s-4);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-weight: var(--w-semibold);
+  cursor: pointer;
 }

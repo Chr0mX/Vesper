@@ -34,4 +34,4 @@ Last updated: 2026-12-06.
 | 21 | ZeeSigner feature research | Not started | |
 | 22 | Reliability and performance | Implemented | Job memory limits, restart recovery, log rotation and a restart-on-failure task. No load testing. |
 | 23 | Backup and recovery | Tested | Encrypted backup and verification are tested (API and browser). CLI restore and recovery-key restore on a second machine are implemented but not exercised. |
-| 29 | Repository and project identity | Implemented | Private repo Chr0mX/Vesper. The icon master is a 1.26× raster upscale of the owner's image; a vector master would be cleaner. |
+| 29 | Repository and project identity | Implemented | Private repo Chr0mX/Vesper. Icons, launch images and the web app's marks come from the owner's vector feather brand pack (`docs/brand`). |

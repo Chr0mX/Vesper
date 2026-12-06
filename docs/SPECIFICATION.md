@@ -1567,10 +1567,11 @@ Known naming facts, recorded at approval time:
 
 - "Vesper" is a widely used name on GitHub (about 3,500 repositories), including a discontinued iOS note-taking app of the same name. No active iOS signing product named Vesper was found.
 
+- **Brand, vector (2026-12-06):** the owner supplied a vector brand pack (`docs/brand/supplied/`): the feather symbol with a navy `#103B89` → indigo `#422EAB` → violet `#BF3CEE` gradient on ink `#0B090A`, a rounded tile, horizontal logos and Plus Jakarta Sans as the wordmark typeface. The pack's wordmark reads "FEATHER"; the product name stays **Vesper**, so the Vesper logos in `docs/brand/` use the same artwork with the text VESPER. `docs/brand/vesper-icon.svg` (full-bleed square) is the master for every PWA icon and launch image; it replaces the raster master.
+
 Icon work status:
 
-- Done: a 1024×1024 opaque square master without baked-in corners, and the PWA icon sizes, `apple-touch-icon`, maskable icon, favicon and launch images derived from it.
-- Open: the master is raster, upscaled from the owner's image. A vector or native 1024 source from the owner would give sharper large sizes.
+- Done: vector masters; PWA icon sizes, `apple-touch-icon`, maskable icon, SVG and PNG favicons and launch images rendered from them by `web/scripts/render-icons.mjs`; the web app uses the brand colours, gradient and typeface (self-hosted, so it works offline).
 
 ---
 
@@ -1581,3 +1582,4 @@ Icon work status:
 | 2026-12-06 | Name Vesper and icon direction approved (section 29.1). |
 | 2026-12-06 | Final icon: dark tile instead of white, master derived from the owner's image (section 29.1). |
 | 2026-12-06 | All 11 proposals in `docs/OPEN-QUESTIONS.md` accepted: HTTPS setups (2.3.1); key provider and portability (2.4, 19.3.1, 23); over-the-air installation (3.2, 9.5); resumable uploads and job notifications (3.2, 8.1, 16.2, 22); certificate revocation checks (5.2.1, 6.2, 7.3); threat model with server-held keys (7.2.1); FairPlay detection (8.2.1, 13.3); Windows signing candidates and the meaning of "verified" (9.2, 9.4); free Apple ID limits (10.2); Local Anisette routes (11.1); hooking runtime for tweaks (12.3.1, 21). Research list and roadmap updated (25, 26). |
+| 2026-12-06 | Vector brand from the owner's feather pack, product name kept as Vesper (29.1). One port for HTTPS and HTTP, 1738 by default and changeable while running; data folder moved to `<repository>/data` (ADR 0001). |

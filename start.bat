@@ -1,6 +1,7 @@
 @echo off
 rem Starts Vesper: installs it on first use, then runs it and opens the browser.
 rem Options are passed to scripts\windows\start.ps1:
+rem   start.bat -Port 1738   use another port (saved; the default is 1738)
 rem   start.bat -Install     rebuild after "git pull"
 rem   start.bat -NoBrowser   do not open the browser
 setlocal
