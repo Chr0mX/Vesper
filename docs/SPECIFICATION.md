@@ -105,6 +105,17 @@ The platform must support:
 
 The iOS PWA must be installable and usable through an appropriate secure context. Do not assume that arbitrary HTTP LAN origins support every PWA capability.
 
+### 2.3.1 HTTPS and trusted certificates
+
+A plain-HTTP address on the LAN is not a secure context. Service workers, PWA installation behaviour and over-the-air app installation (section 9.5) all require HTTPS with a certificate the iOS device trusts.
+
+Support at least these two setups, chosen by the administrator:
+
+- **Domain with a publicly trusted certificate.** DNS-based certificate validation is preferred, so no port has to be opened to the internet to obtain or renew the certificate.
+- **Local certificate authority.** The platform can generate a local CA and server certificate, and provide the CA as a configuration profile that users install and trust on each device. The setup guide must explain the iOS trust steps.
+
+Plain HTTP stays available for localhost and initial setup only. The interface must state clearly which features are unavailable without trusted HTTPS.
+
 ## 2.4 Future Proxmox deployment
 
 Although Windows is the first target, avoid unnecessary Windows-specific dependencies in the core application logic.
@@ -118,10 +129,13 @@ Keep these components independently replaceable:
 - Anisette provider.
 - Authentication provider.
 - Operating-system-specific utilities.
+- Encryption key provider (see section 19.3.1).
 
 Future deployment should support a Linux VM or Docker Compose environment on Proxmox.
 
 Do not build the first version around Proxmox requirements.
+
+Encryption keys must not be bound to one Windows machine in a way that prevents moving the installation to Linux or restoring a backup on another machine. Windows DPAPI may protect the key locally, but only behind the replaceable key provider and alongside an exportable recovery key.
 
 ---
 
@@ -145,7 +159,10 @@ The PWA communicates with the Windows backend through the platform API.
 - Touch-friendly controls.
 - File upload through the iOS document picker.
 - IPA downloads.
+- Over-the-air installation of signed apps on the device (section 9.5).
 - Upload progress.
+- Resumable uploads that continue after the PWA was backgrounded or the connection dropped (section 8.1).
+- Optional Web Push notifications for finished and failed jobs, for the home-screen app on iOS versions that support web push (16.4 and later).
 - Signing progress.
 - Job status updates.
 - Session persistence.
@@ -284,6 +301,16 @@ Extract and display where available:
 - Associated private key availability.
 - Embedded certificate chain.
 - Validity status.
+- Revocation status.
+
+### 5.2.1 Revocation checks
+
+An expiry date check does not detect revoked certificates, and shared signing certificates are frequently revoked.
+
+- Check revocation status through OCSP when a certificate is uploaded, before each signing job, and periodically in the background.
+- Cache results with their check time, and show when the status was last confirmed.
+- Distinguish "revoked", "valid as of the last check" and "unknown (check failed)". A failed check is not reported as valid.
+- Revoked certificates are blocked from new signing jobs, and their owners and assigned users are notified.
 
 ## 5.3 Certificate security
 
@@ -324,6 +351,7 @@ Before signing, verify:
 
 - Profile is valid.
 - Profile has not expired.
+- Signing certificate has not been revoked (section 5.2.1).
 - Signing certificate matches an embedded profile certificate.
 - Team ID matches.
 - Bundle identifier is compatible.
@@ -361,6 +389,22 @@ Personal credentials are private by default.
 
 Other users and administrators should not be able to retrieve private key material unnecessarily.
 
+### 7.2.1 Threat model and its limit
+
+Decision (2026-12-06): private keys are encrypted at rest with a server-held key, so that signing jobs can run while the user is not connected (section 16.2).
+
+This protects against:
+
+- Other users of the platform.
+- Leaks through the API or the web interface.
+- Stolen disks, database files or backups without the key.
+
+It does not protect against someone who controls the host machine and its encryption key, including a host administrator acting outside the platform. The platform must state this limit in its documentation and in the certificate upload screen.
+
+Within the platform, administrators have no feature that exports or displays another user's private key or certificate password.
+
+Rejected alternative, recorded for later review: wrapping each user's keys with their own password. This would require the user to be present to unlock their key for every job.
+
 ## 7.3 Assignment management
 
 Provide:
@@ -372,7 +416,8 @@ Provide:
 - View assignment history.
 - Revoke access.
 - Detect expired credentials.
-- Notify users of upcoming expiration.
+- Detect revoked certificates (section 5.2.1).
+- Notify users of upcoming expiration and of revocation.
 
 The server must enforce ownership and assignment permissions for every signing request.
 
@@ -393,6 +438,9 @@ Support:
 - Upload cancellation.
 - Upload history.
 - Batch uploads.
+- Chunked, resumable uploads.
+
+iOS suspends a PWA that goes to the background, which stops an ordinary upload. Large uploads must be split into chunks that the server stores as they arrive. After the PWA returns or the connection recovers, the upload resumes from the last confirmed chunk instead of starting again. Incomplete uploads expire under the retention policy in section 18.
 
 ## 8.2 IPA inspection
 
@@ -413,6 +461,15 @@ Inspect its contents and extract available metadata:
 - Existing signatures.
 - Entitlements.
 - Embedded provisioning profile.
+- Encryption status of the main executable and of every nested executable.
+
+### 8.2.1 FairPlay-encrypted IPAs
+
+IPAs downloaded from the App Store contain FairPlay-encrypted executables. Re-signing an encrypted executable produces an app that will not launch, and tweaks cannot be injected into it.
+
+- Inspection reads the encryption information load command of every Mach-O executable in the bundle, for every architecture slice.
+- If any executable that would be signed is still encrypted, signing and injection are refused with a clear message naming the encrypted binaries.
+- The IPA library marks such IPAs as encrypted.
 
 ## 8.3 IPA manager
 
@@ -456,7 +513,7 @@ The platform must perform genuine application signing.
 11. Final signature verification is performed.
 12. Signed IPA is packaged.
 13. Output is stored.
-14. User receives a download link.
+14. User receives a download link and, where available, an install link (section 9.5).
 
 ## 9.2 Signing environment
 
@@ -469,6 +526,14 @@ Research and validate a compatible Windows signing implementation.
 If a native macOS signing worker is eventually necessary, support adding one without redesigning the web platform.
 
 Keep the signing engine behind a modular interface.
+
+Open-source tools to evaluate in Phase 1 as the Windows signing engine:
+
+- rcodesign.
+- zsign.
+- ldid.
+
+None has been checked yet on Windows for nested bundles, app extensions, Watch apps or entitlement handling. The choice is made from Phase 1 test results, not from documentation alone. More than one may be kept behind the interface.
 
 ## 9.3 Signing requirements
 
@@ -494,6 +559,25 @@ The platform must distinguish:
 - Device compatibility has been independently tested.
 
 Do not claim device installation compatibility unless it has actually been verified.
+
+Without Apple's `codesign --verify`, "signature verification succeeded" means that structural checks passed for every signed code object:
+
+- Code directory hashes match the signed contents and resources.
+- The signature's certificate chain leads to the selected certificate.
+- Entitlements embedded in the signature are allowed by the embedded provisioning profile.
+- The embedded provisioning profile matches the certificate, team and bundle identifier.
+- Nested code was signed before the code that contains it.
+
+Structural verification is reported separately from "tested on a device", which is only set from an actual installation and launch.
+
+## 9.5 Device installation
+
+An iPhone cannot install an `.ipa` file that Safari downloads. Provide an "Install on device" action that uses Apple's over-the-air installation (an `itms-services` link to a generated manifest).
+
+- Requires HTTPS with a certificate the device trusts (section 2.3.1). Without it, only the download is offered, with an explanation.
+- Manifests and install links are tied to the requesting user, expire after a configurable time, and do not expose files to other users.
+- Installation succeeds only if the device is allowed by the provisioning profile. The platform warns when the device is not listed, where it can tell.
+- A started installation is not reported as a successful one. The server can only see that the device downloaded the files.
 
 ---
 
@@ -522,6 +606,15 @@ Support:
 Never assume Apple ID authentication will work indefinitely with a particular unofficial implementation.
 
 Design the provider so it can be updated independently.
+
+## 10.2 Free Apple ID limits
+
+Free (non-paid) developer accounts are reported to have short-lived certificates (7 days) and caps on the number of active apps and new app IDs. The exact limits are to be confirmed in Phase 4 and recorded here with the date they were checked.
+
+- Detect whether an account is free or paid.
+- Show the applicable limits and how much of each is used.
+- Show the date by which each app signed this way must be re-signed.
+- Explain a failure caused by a limit as such, rather than as a generic error.
 
 ---
 
@@ -554,6 +647,13 @@ Requirements:
 Do not assume that a Windows implementation can reproduce Apple's native macOS environment without testing.
 
 The implementation must be validated against current Apple authentication requirements.
+
+Known approaches to investigate in Phase 1, neither of them verified on Windows for this project:
+
+- **Apple's own iCloud or iTunes components for Windows**, the approach AltServer takes. It depends on Apple software being installed on the host and does not carry over to Linux.
+- **Emulation of Android's CoreADI library**, the approach of Provision and anisette-v3-server. This line of work is Linux-first; whether it runs natively on Windows is unknown.
+
+The Local Anisette provider stays optional: if neither approach works on Windows, the platform still functions with Remote Anisette v3 or without Apple ID features.
 
 ## 11.2 Live Remote Anisette v3
 
@@ -701,6 +801,16 @@ Many jailbreak packages depend on:
 
 The platform must identify these requirements where possible and clearly report incompatible packages.
 
+### 12.3.1 Hooking runtime
+
+A tweak that hooks code only works inside an ordinary IPA if a hooking framework travels with it, because the device has no jailbreak framework to provide one.
+
+- When a package depends on Substrate, Substitute or libhooker, bundle a compatible hooking framework (for example ElleKit or a Substrate-compatible shim) into the IPA, once, shared by all injected tweaks.
+- Rewrite references to jailbreak paths such as `/Library/MobileSubstrate/...` and rootless `/var/jb/...` so that they resolve inside the app bundle.
+- Report packages whose dependencies cannot be satisfied this way as incompatible.
+
+Which hooking frameworks can be bundled, and under what terms, is Phase 5 research.
+
 ## 12.4 Security
 
 Never execute untrusted Debian package maintainer scripts.
@@ -765,6 +875,7 @@ Before injection, report:
 - Potential entitlement conflicts.
 - Known jailbreak framework dependencies.
 - Whether the selected injection method is supported.
+- Whether the target executable is FairPlay-encrypted (section 8.2.1).
 
 Do not promise that every `.dylib` will work on every iOS version or application.
 
@@ -861,6 +972,7 @@ Implement a persistent background job system.
 - Error details.
 - Per-user job limits.
 - Administrator job monitoring.
+- Optional Web Push notification when a job finishes or fails (section 3.2).
 
 Jobs must continue running when the user closes the PWA.
 
@@ -991,6 +1103,13 @@ Security must be implemented throughout the application.
 - Support credential revocation.
 - Avoid unnecessary secret duplication.
 
+### 19.3.1 Encryption key provider
+
+- Credentials are encrypted with data keys, which are themselves protected by a master key held by a replaceable key provider.
+- The Windows provider may protect the master key with DPAPI. Other providers (a key file, an environment secret, an external key store) can replace it for Linux or Proxmox.
+- An exportable recovery key, shown once at setup and required for restoring on another machine, allows migration and backup restore.
+- The threat model and its limit are described in section 7.2.1.
+
 ## 19.4 Processing isolation
 
 Uploaded IPAs, `.deb` packages and `.dylib` files are untrusted input.
@@ -1076,6 +1195,8 @@ Investigate:
 - Storage management.
 - Performance improvements.
 
+Also study existing tweak injection tools as prior art, with the same rules: Azule and cyan.
+
 When researching version history:
 
 1. Record the actual version number.
@@ -1105,7 +1226,7 @@ Requirements:
 - Database consistency.
 - Persistent configuration.
 - Configurable concurrency.
-- Efficient large-file uploads.
+- Efficient large-file uploads, chunked and resumable (section 8.1).
 - Efficient large-file downloads.
 - Progress reporting.
 - Error recovery.
@@ -1143,6 +1264,8 @@ Provide:
 - Configurable backup destination.
 
 Never include secrets in an unencrypted backup.
+
+Restoring on a different machine, including a Linux or Proxmox host, must work with the recovery key from section 19.3.1. Backup verification includes a test that the backup can be decrypted with that key.
 
 ---
 
@@ -1186,6 +1309,8 @@ Prioritize research into:
 8. iOS PWA upload and download limitations.
 9. Multi-user credential isolation.
 10. Future Linux/Proxmox compatibility.
+11. HTTPS options for iOS devices and over-the-air installation.
+12. Hooking frameworks that can be bundled with injected tweaks.
 
 Clearly distinguish:
 
@@ -1214,7 +1339,9 @@ These phases are a proposed roadmap, not authorization to begin development.
 - Investigate Local Anisette.
 - Validate Remote Anisette v3.
 - Define database and credential isolation.
+- Define the encryption key provider and recovery key.
 - Define the PWA architecture.
+- Choose the supported HTTPS setups.
 
 ### Phase 2 — Core platform
 
@@ -1223,7 +1350,7 @@ These phases are a proposed roadmap, not authorization to begin development.
 - User authentication.
 - Administrator interface.
 - PWA.
-- File uploads.
+- File uploads, chunked and resumable.
 - Storage management.
 
 ### Phase 3 — Credentials and signing
@@ -1231,9 +1358,11 @@ These phases are a proposed roadmap, not authorization to begin development.
 - Certificate management.
 - Provisioning profile management.
 - Credential assignments.
-- IPA inspection.
+- Certificate revocation checks.
+- IPA inspection, including FairPlay detection.
 - Signing engine.
 - Signature verification.
+- Device installation.
 - Signing history.
 
 ### Phase 4 — Apple ID and Anisette
@@ -1253,6 +1382,7 @@ These phases are a proposed roadmap, not authorization to begin development.
 - Architecture validation.
 - Injection engine.
 - Dependency handling.
+- Bundled hooking runtime.
 - Final re-signing.
 
 ### Phase 6 — Customization and advanced features
@@ -1260,6 +1390,7 @@ These phases are a proposed roadmap, not authorization to begin development.
 - IPA customization.
 - Batch signing.
 - Job management.
+- Job notifications.
 - Advanced diagnostics.
 - Storage policies.
 
@@ -1440,3 +1571,12 @@ Open icon work, required before Phase 2 PWA assets:
 - The reference is a 610×705 JPEG screenshot with a dark border. It is not usable directly as an app icon.
 - A clean square master is needed: at least 1024×1024, preferably vector (SVG), opaque background. iOS applies its own corner mask to home-screen icons, so the tile should not have rounded corners baked in.
 - PWA icon sizes, the `apple-touch-icon` and the launch presentation are derived from that master.
+
+---
+
+# 30. Change Log
+
+| Date | Change |
+|---|---|
+| 2026-12-06 | Name Vesper and icon direction approved (section 29.1). |
+| 2026-12-06 | All 11 proposals in `docs/OPEN-QUESTIONS.md` accepted: HTTPS setups (2.3.1); key provider and portability (2.4, 19.3.1, 23); over-the-air installation (3.2, 9.5); resumable uploads and job notifications (3.2, 8.1, 16.2, 22); certificate revocation checks (5.2.1, 6.2, 7.3); threat model with server-held keys (7.2.1); FairPlay detection (8.2.1, 13.3); Windows signing candidates and the meaning of "verified" (9.2, 9.4); free Apple ID limits (10.2); Local Anisette routes (11.1); hooking runtime for tweaks (12.3.1, 21). Research list and roadmap updated (25, 26). |

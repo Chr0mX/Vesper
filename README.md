@@ -27,7 +27,7 @@ Requirements are still being gathered. Implementation has not been authorized, a
 |---|---|
 | [docs/SPECIFICATION.md](docs/SPECIFICATION.md) | Master specification and development roadmap |
 | [docs/PROGRESS.md](docs/PROGRESS.md) | Status of each requirement area |
-| [docs/OPEN-QUESTIONS.md](docs/OPEN-QUESTIONS.md) | Proposed additions and conflicts not yet accepted into the specification |
+| [docs/OPEN-QUESTIONS.md](docs/OPEN-QUESTIONS.md) | Proposed additions to the specification and the record of past decisions |
 
 ## Repository rules
 

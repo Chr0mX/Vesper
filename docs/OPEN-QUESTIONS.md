@@ -1,22 +1,24 @@
 # Vesper — Open Questions and Proposed Additions
 
-These items came out of reviewing the specification. They are **proposals, not accepted requirements**. Each one moves into [SPECIFICATION.md](SPECIFICATION.md) only after the project owner accepts it.
+These items came out of reviewing the specification. On 2026-12-06 the project owner accepted all 11, and they are now part of [SPECIFICATION.md](SPECIFICATION.md). The specification is authoritative; the text below is kept as the record of why each was added.
+
+New proposals are added here as Proposed and move into the specification only after the owner accepts them.
 
 Status values: Proposed, Accepted (moved into the specification), Rejected.
 
 | # | Topic | Affects § | Status |
 |---|---|---|---|
-| 1 | Installing signed apps on the device | 3, 8, 9 | Proposed |
-| 2 | HTTPS for the PWA | 2.3, 3 | Proposed |
-| 3 | FairPlay-encrypted IPAs | 8.2, 12, 13 | Proposed |
-| 4 | Key isolation vs. background jobs | 5.3, 7.2, 16.2 | Proposed — needs owner decision |
-| 5 | Encryption key portability | 2.4, 19.3, 23 | Proposed |
-| 6 | Windows signing tool and meaning of "verified" | 9.2, 9.4 | Proposed |
-| 7 | Local Anisette routes on Windows | 11.1 | Proposed |
-| 8 | Free Apple ID limits | 10 | Proposed |
-| 9 | Certificate revocation checks | 5.2, 6.2 | Proposed |
-| 10 | Hooking runtime for injected tweaks | 12.3, 21 | Proposed |
-| 11 | Large uploads from iOS and job notifications | 3.2, 8.1, 16, 22 | Proposed |
+| 1 | Installing signed apps on the device | 3, 8, 9 | Accepted 2026-12-06 → §9.5 |
+| 2 | HTTPS for the PWA | 2.3, 3 | Accepted 2026-12-06 → §2.3.1 |
+| 3 | FairPlay-encrypted IPAs | 8.2, 12, 13 | Accepted 2026-12-06 → §8.2.1 |
+| 4 | Key isolation vs. background jobs | 5.3, 7.2, 16.2 | Accepted 2026-12-06 → §7.2.1 |
+| 5 | Encryption key portability | 2.4, 19.3, 23 | Accepted 2026-12-06 → §19.3.1 |
+| 6 | Windows signing tool and meaning of "verified" | 9.2, 9.4 | Accepted 2026-12-06 → §9.2, 9.4 |
+| 7 | Local Anisette routes on Windows | 11.1 | Accepted 2026-12-06 → §11.1 |
+| 8 | Free Apple ID limits | 10 | Accepted 2026-12-06 → §10.2 |
+| 9 | Certificate revocation checks | 5.2, 6.2 | Accepted 2026-12-06 → §5.2.1 |
+| 10 | Hooking runtime for injected tweaks | 12.3, 21 | Accepted 2026-12-06 → §12.3.1 |
+| 11 | Large uploads from iOS and job notifications | 3.2, 8.1, 16, 22 | Accepted 2026-12-06 → §8.1 |
 
 ## 1. Installing signed apps on the device
 
@@ -39,13 +41,13 @@ If the main binary of an IPA is still FairPlay-encrypted (App Store downloads), 
 
 Proposal: inspection detects encryption and refuses signing or injection with a clear message.
 
-## 4. Key isolation vs. background jobs — needs owner decision
+## 4. Key isolation vs. background jobs
 
 Sections 5.3 and 7.2 say administrators should not be able to retrieve users' private keys. Whoever controls the Windows host and its encryption key can still do so. Server-side encryption protects against other users, leaks through the API and stolen disks or backups. It does not protect against the host administrator.
 
 The alternative is to wrap each user's keys with their password. Then signing needs the user present to unlock their key, which conflicts with section 16.2 (jobs continue while the PWA is closed).
 
-Suggested default: keys encrypted with a server-held key, and this limit written into the specification.
+Decision: the suggested default was accepted. Keys are encrypted with a server-held key, and the limit is written into the specification (§7.2.1).
 
 ## 5. Encryption key portability
 
