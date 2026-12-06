@@ -81,6 +81,8 @@ async function main() {
   process.on('SIGINT', () => void shutdown('SIGINT'));
   process.on('SIGTERM', () => void shutdown('SIGTERM'));
   process.on('SIGBREAK', () => void shutdown('SIGBREAK'));
+  // Windows: closing the console window (start.bat) raises SIGHUP; Windows ends the process a few seconds later.
+  process.on('SIGHUP', () => void shutdown('SIGHUP'));
 }
 
 main().catch((e) => {

@@ -45,6 +45,8 @@ git checkout feature/platform-v1
 powershell -ExecutionPolicy Bypass -File scripts\windows\install.ps1 -StartAtBoot -OpenFirewall
 ```
 
+Or skip the last command and double-click **`start.bat`** in `C:\Vesper\app` instead; see "Start with start.bat" below.
+
 What `install.ps1` does:
 
 1. Installs the dependencies and builds the server and the web app.
@@ -63,7 +65,17 @@ Options:
 | `-StartAtBoot` | off | Registers the background task (`register-task.ps1`). |
 | `-OpenFirewall` | off | Adds the firewall rules (`firewall.ps1`). |
 
-To try Vesper without the background task, run it in a window instead and stop it with Ctrl+C:
+### Start with start.bat
+
+Double-click `start.bat` in the repository folder. It:
+
+1. Installs Vesper the first time, the same as `install.ps1 -OpenFirewall` without the background task. Windows asks for administrator rights once, and the installation runs in its own window.
+2. Starts the background task if one is registered. Otherwise it runs Vesper in its own window; close that window or press Ctrl+C to stop it.
+3. Opens Vesper in the browser once the server answers.
+
+After `git pull`, run `start.bat -Install` once to rebuild. `start.bat -NoBrowser` starts Vesper without opening the browser.
+
+To run it in a window from PowerShell instead, and stop it with Ctrl+C:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\windows\run.ps1
