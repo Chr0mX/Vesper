@@ -1,0 +1,17 @@
+{
+  "name": "vesper",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Self-hosted multi-user iOS IPA signing platform with an installable PWA",
+  "license": "UNLICENSED",
+  "engines": { "node": ">=22.13.0" },
+  "workspaces": ["server", "web"],
+  "scripts": {
+    "build": "npm run build -w web && npm run build -w server",
+    "start": "npm run start -w server",
+    "dev:server": "npm run dev -w server",
+    "dev:web": "npm run dev -w web",
+    "test": "npm run test -w server",
+    "typecheck": "npm run typecheck -w server && npm run typecheck -w web"
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "name": "@vesper/server",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node --disable-warning=ExperimentalWarning dist/index.js",
+    "dev": "tsx watch --disable-warning=ExperimentalWarning src/index.ts",
+    "cli": "node --disable-warning=ExperimentalWarning dist/cli.js",
+    "test": "node --disable-warning=ExperimentalWarning --import tsx --test --test-concurrency=1 \"test/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@fastify/cookie": "^11.1.5",
+    "@fastify/static": "^11.0.0",
+    "bplist-parser": "^0.3.2",
+    "fastify": "^5.12.8",
+    "fzstd": "^0.1.1",
+    "node-forge": "^1.4.4",
+    "plist": "^3.1.1",
+    "web-push": "^3.6.7",
+    "ws": "^8.23.1",
+    "xz-decompress": "^0.2.3",
+    "yauzl": "^3.4.0",
+    "yazl": "^3.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "@types/node-forge": "^1.3.14",
+    "@types/plist": "^3.0.5",
+    "@types/web-push": "^3.6.4",
+    "@types/ws": "^8.18.2",
+    "@types/yauzl": "^2.10.3",
+    "@types/yazl": "^2.4.6",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3"
+  }
+}

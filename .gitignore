@@ -42,3 +42,13 @@ Desktop.ini
 .vscode/
 .idea/
 *.swp
+
+# Build output and dependencies
+node_modules/
+dist/
+web/dist/
+*.tsbuildinfo
+coverage/
+test-results/
+playwright-report/
+.zsign_cache/
