@@ -137,7 +137,9 @@ The firewall rule allows the port on **Private** networks only. Set your network
 
 Example: `https://sign.example.com` → Cloudflare → Nginx Proxy Manager (NPM) on another host → Vesper at `https://<pc-ip>:8443`. The direct address `https://<pc-ip>:8443` keeps working at the same time.
 
-**On the PC** (stop Vesper first; run the commands from the `server` folder, or use `start.bat -Port 8443` for the port):
+**In the app:** sign in as an administrator and open **System settings → Reverse proxy**. Enter the address of the machine that connects to Vesper for the proxy (**Trusted proxies**) and the **Public address**, then save. The change applies at once and is saved in `data\vesper.config.json`, which git ignores. The page also shows how your current connection arrived, so you can see whether the proxy is recognised.
+
+**Or on the PC** (stop Vesper first; run the commands from the `server` folder, or use `start.bat -Port 8443` for the port):
 
 ```bash
 npm run cli -- set-port 8443

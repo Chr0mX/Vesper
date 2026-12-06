@@ -14,7 +14,8 @@ import { ALL_PERMISSIONS, PERMISSIONS, isPermission } from '../security/permissi
 import { now } from '../db.js';
 import { USERNAME_RE } from './auth.js';
 import { webRoot } from '../app.js';
-import { setConfiguredPort } from '../config.js';
+import { setConfiguredPort, trustedProxyProblems, updateServerConfig } from '../config.js';
+import { requestHost, requestIsHttps } from '../http/origin.js';
 import { portAvailable } from '../http/listener.js';
 import { updateFirewallPort } from '../util/firewall.js';
 
@@ -239,6 +240,17 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext) {
         keyProvider: ctx.keyProviderDescription,
       },
       listeningPort: ctx.server?.port ?? null,
+      proxy: {
+        publicBaseUrl: c.server.publicBaseUrl,
+        trustedProxies: c.server.trustedProxies,
+        /** How this very request reached Vesper, so the settings page can show whether the proxy is recognised. */
+        seen: {
+          origin: requestHost(req) ? `${requestIsHttps(req) ? 'https' : 'http'}://${requestHost(req)}` : null,
+          ip: req.ip,
+          peer: req.socket.remoteAddress ?? null,
+          forwarded: Boolean(req.headers['x-forwarded-for'] || req.headers['x-forwarded-proto'] || req.headers['x-forwarded-host']),
+        },
+      },
     };
   });
 
@@ -259,6 +271,26 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext) {
     }
     const firewall = port === previous ? 'unchanged' : await updateFirewallPort(port);
     return { port, previous, firewall };
+  });
+
+  /** Reverse proxy settings: applied at once and saved to the configuration file in the data folder. */
+  app.put('/api/admin/server/proxy', async (req) => {
+    requirePerm(req, 'admin.settings');
+    const server = ctx.server;
+    if (!server) throw conflict('Proxy settings can only be changed on a running server.');
+    const b = body(req);
+    const publicBaseUrl = str(b.publicBaseUrl ?? '', 'Public address', { optional: true, max: 200 }).trim().replace(/\/$/, '');
+    if (publicBaseUrl && !/^https:\/\/[A-Za-z0-9.-]+(:\d{1,5})?$/.test(publicBaseUrl)) throw badRequest('The public address must look like https://sign.example.com (https, no path)');
+    if (!Array.isArray(b.trustedProxies) || b.trustedProxies.length > 20 || b.trustedProxies.some((x) => typeof x !== 'string')) throw badRequest('Trusted proxies must be a list of up to 20 addresses');
+    const trustedProxies = [...new Set((b.trustedProxies as string[]).map((x) => x.trim()).filter(Boolean))];
+    const problems = trustedProxyProblems(trustedProxies);
+    if (problems.length) throw badRequest(problems.join('; '));
+    const before = { publicBaseUrl: ctx.cfg.server.publicBaseUrl, trustedProxies: ctx.cfg.server.trustedProxies };
+    updateServerConfig({ publicBaseUrl, trustedProxies }, server.configFile);
+    ctx.cfg.server.publicBaseUrl = publicBaseUrl;
+    ctx.cfg.server.trustedProxies = trustedProxies;
+    audit(db, actorOf(req), 'server.proxy', { type: 'settings' }, { from: before, to: { publicBaseUrl, trustedProxies } });
+    return { publicBaseUrl, trustedProxies };
   });
 
   app.put('/api/admin/settings', async (req) => {

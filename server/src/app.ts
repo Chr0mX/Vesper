@@ -8,7 +8,7 @@ import { CSRF_HEADER, SESSION_COOKIE } from './auth.js';
 import { HttpError } from './http/errors.js';
 import { mimeFor } from './http/util.js';
 import { requestHost, requestIsHttps } from './http/origin.js';
-import { fastifyTrustProxy } from './config.js';
+import { makeTrustProxy } from './http/trust.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerAdminRoutes } from './routes/admin.js';
 import { registerCredentialRoutes } from './routes/credentials.js';
@@ -45,7 +45,7 @@ export async function buildApp(ctx: AppContext, opts: AppOptions): Promise<Fasti
   const app = Fastify({
     ...(opts.https ? { https: { key: opts.https.key, cert: opts.https.cert, minVersion: 'TLSv1.2' as const } } : {}),
     logger: opts.logger ? { level: 'info', redact: ['req.headers.cookie', 'req.headers.authorization', `req.headers["${CSRF_HEADER}"]`] } : false,
-    trustProxy: fastifyTrustProxy(ctx.cfg),
+    trustProxy: makeTrustProxy(() => ctx.cfg.server),
     bodyLimit: 1 << 20,
   });
   await app.register(cookie);

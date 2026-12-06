@@ -758,6 +758,58 @@ function PortSection({ port: initialPort }: { port: number | null }) {
   );
 }
 
+function ProxySection({ proxy: initial }: { proxy: AdminSettings['proxy'] }) {
+  const [saved, setSaved] = useState({ publicBaseUrl: initial.publicBaseUrl, trustedProxies: initial.trustedProxies });
+  const [url, setUrl] = useState(initial.publicBaseUrl);
+  const [proxies, setProxies] = useState(initial.trustedProxies.join(', '));
+  const act = useAction();
+  const toast = useToast();
+  const list = proxies.split(/[\s,;]+/).filter(Boolean);
+  const dirty = url.trim() !== saved.publicBaseUrl || list.join(',') !== saved.trustedProxies.join(',');
+  const { seen } = initial;
+  const viaProxy = seen.forwarded && seen.peer !== null && seen.ip !== seen.peer.replace(/^::ffff:/, '');
+  return (
+    <Section title="Reverse proxy" id="proxy" hint="For a public address through Cloudflare or Nginx Proxy Manager. Saved in the data folder, which git ignores. Changes apply at once.">
+      <div className="panel panel-body">
+        <KV
+          items={[
+            ['This page was reached as', <span className="mono" key="o">{seen.origin ?? 'unknown'}</span>],
+            ['Connection from', <span className="mono" key="p">{seen.peer ?? 'unknown'}</span>],
+            ['Client address used', <span className="mono" key="i">{seen.ip}</span>],
+            ['Proxy recognised', viaProxy ? 'Yes: forwarded headers are used' : seen.forwarded ? 'No: forwarded headers are ignored (add the connecting address below)' : 'No proxy in front of this connection'],
+          ]}
+        />
+        <form
+          className="inline-form"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            await act.run(async () => {
+              const r = await put<{ publicBaseUrl: string; trustedProxies: string[] }>('/api/admin/server/proxy', { publicBaseUrl: url.trim(), trustedProxies: list });
+              setSaved(r);
+              setUrl(r.publicBaseUrl);
+              setProxies(r.trustedProxies.join(', '));
+              toast('Proxy settings saved');
+            });
+          }}
+        >
+          <Field label="Trusted proxies" help="Address of the machine that connects to Vesper for the proxy, for example the Nginx Proxy Manager address (several allowed, separated by commas; ranges like 192.168.69.0/24 work). Only these may set the forwarded address and protocol.">
+            {(p) => <input className="input" {...p} value={proxies} onChange={(e) => setProxies(e.target.value)} placeholder="192.168.69.101" spellCheck={false} autoCapitalize="off" />}
+          </Field>
+          <Field label="Public address" help="Used for install links only when a request carries no usable address. Direct LAN access keeps using its own address.">
+            {(p) => <input className="input" {...p} type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://sign.example.com" spellCheck={false} autoCapitalize="off" />}
+          </Field>
+          <div className="form-actions">
+            <Button type="submit" variant="primary" pending={act.pending} disabled={!dirty}>
+              Save
+            </Button>
+          </div>
+          <ErrorNote error={act.error} />
+        </form>
+      </div>
+    </Section>
+  );
+}
+
 function TlsSection() {
   const tls = useApi<TlsStatus>('/api/tls');
   const act = useAction();
@@ -815,6 +867,7 @@ export function SystemSettingsPage() {
             <>
               <RuntimeSettingsForm initial={d.runtime} onSaved={(runtime) => settings.setData((x) => (x ? { ...x, runtime } : x))} />
               <PortSection port={d.listeningPort} />
+              <ProxySection proxy={d.proxy} />
               <TlsSection />
               <Section title="Configuration file" hint={d.config.note}>
                 <div className="panel panel-body">

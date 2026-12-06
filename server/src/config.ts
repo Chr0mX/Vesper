@@ -124,6 +124,20 @@ export function configFilePath(): string {
   return process.env.VESPER_CONFIG || path.join(DEFAULT_DATA_DIR, 'vesper.config.json');
 }
 
+/** Problems with a list of reverse proxy addresses (IP addresses or CIDR ranges). */
+export function trustedProxyProblems(list: string[]): string[] {
+  const errors: string[] = [];
+  for (const p of list) {
+    const [addr, bits, extra] = p.split('/');
+    const family = net.isIP(addr);
+    const maxBits = family === 6 ? 128 : 32;
+    if (!family || extra !== undefined || (bits !== undefined && !(/^\d{1,3}$/.test(bits) && Number(bits) <= maxBits))) {
+      errors.push(`server.trustedProxies: "${p}" is not an IP address or CIDR range`);
+    }
+  }
+  return errors;
+}
+
 export function validateConfig(cfg: VesperConfig): string[] {
   const errors: string[] = [];
   const port = (p: number) => Number.isInteger(p) && p > 0 && p < 65536;
@@ -133,14 +147,7 @@ export function validateConfig(cfg: VesperConfig): string[] {
   if (cfg.server.publicBaseUrl && !/^https:\/\/[^/]+$/.test(cfg.server.publicBaseUrl.replace(/\/$/, ''))) {
     errors.push('server.publicBaseUrl must be an https:// origin without a path');
   }
-  for (const p of cfg.server.trustedProxies) {
-    const [addr, bits, extra] = p.split('/');
-    const family = net.isIP(addr);
-    const maxBits = family === 6 ? 128 : 32;
-    if (!family || extra !== undefined || (bits !== undefined && !(/^\d{1,3}$/.test(bits) && Number(bits) <= maxBits))) {
-      errors.push(`server.trustedProxies: "${p}" is not an IP address or CIDR range`);
-    }
-  }
+  errors.push(...trustedProxyProblems(cfg.server.trustedProxies));
   if (cfg.limits.jobConcurrency < 1 || cfg.limits.jobConcurrency > 32) errors.push('limits.jobConcurrency must be 1-32');
   if (cfg.limits.chunkSizeMB < 1 || cfg.limits.chunkSizeMB > 64) errors.push('limits.chunkSizeMB must be 1-64');
   if (cfg.limits.maxUploadMB < 1) errors.push('limits.maxUploadMB must be positive');
@@ -179,11 +186,6 @@ export function saveConfig(cfg: VesperConfig, file = configFilePath()): void {
 export function setConfiguredPort(port: number, file = configFilePath()): void {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('The port must be a whole number from 1 to 65535');
   updateServerConfig({ port }, file);
-}
-
-/** Value for Fastify's trustProxy option: the listed proxies if any, otherwise the on/off switch. */
-export function fastifyTrustProxy(cfg: VesperConfig): boolean | string[] {
-  return cfg.server.trustedProxies.length ? cfg.server.trustedProxies : cfg.server.trustProxy;
 }
 
 /** Changes only the given server.* keys in the configuration file, keeping every other value as written. */

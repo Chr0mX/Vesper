@@ -4,7 +4,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { defaultConfig, resolvePaths, validateConfig, fastifyTrustProxy } from '../src/config.js';
+import { defaultConfig, resolvePaths, validateConfig } from '../src/config.js';
+import { makeTrustProxy } from '../src/http/trust.js';
 import { createContext } from '../src/bootstrap.js';
 import { buildApp } from '../src/app.js';
 import { publicOrigin } from '../src/routes/jobs.js';
@@ -23,7 +24,10 @@ test('reverse proxy: public origin, no redirect loop, secure cookies, trusted pe
   cfg.server.port = 8443;
   cfg.server.trustedProxies = [NPM];
   assert.deepEqual(validateConfig(cfg), []);
-  assert.deepEqual(fastifyTrustProxy(cfg), [NPM]);
+  const trust = makeTrustProxy(() => cfg.server);
+  assert.equal(trust(NPM, 0), true);
+  assert.equal(trust(`::ffff:${NPM}`, 0), true);
+  assert.equal(trust('192.0.2.99', 0), false);
   const { ctx } = createContext(cfg);
   ctx.tls.load();
   // Plain HTTP application with the HTTPS redirect on, as for a plain-HTTP connection while TLS is configured.
@@ -84,6 +88,27 @@ test('reverse proxy: public origin, no redirect loop, secure cookies, trusted pe
     assert.match(cookie, /HttpOnly/i);
     const audit = ctx.db.get("SELECT ip FROM audit WHERE action = 'setup.complete'");
     assert.equal(audit?.ip, '203.0.113.9');
+
+    // The administrator changes the proxy settings from the settings page: applied at once and saved.
+    const configFile = path.join(dir, 'vesper.config.json');
+    ctx.server = { port: 8443, async move() {}, configFile };
+    const sid = cookie.split(';')[0];
+    const csrf = r.json().csrfToken as string;
+    const put = (payload: unknown) => http.inject({ method: 'PUT', url: '/api/admin/server/proxy', payload: payload as object, headers: { ...PROXIED, cookie: sid, 'x-vesper-csrf': csrf }, remoteAddress: NPM });
+    assert.equal((await put({ publicBaseUrl: 'http://sign.example.test', trustedProxies: [] })).statusCode, 400);
+    assert.equal((await put({ publicBaseUrl: '', trustedProxies: ['not-an-ip'] })).statusCode, 400);
+    const ok = await put({ publicBaseUrl: 'https://sign.example.test/', trustedProxies: ['192.0.2.64/28', '192.0.2.77'] });
+    assert.equal(ok.statusCode, 200, ok.body);
+    assert.deepEqual(ok.json(), { publicBaseUrl: 'https://sign.example.test', trustedProxies: ['192.0.2.64/28', '192.0.2.77'] });
+    const saved = JSON.parse(fs.readFileSync(configFile, 'utf8'));
+    assert.deepEqual(saved.server.trustedProxies, ['192.0.2.64/28', '192.0.2.77']);
+    assert.equal(saved.server.publicBaseUrl, 'https://sign.example.test');
+    const view = await http.inject({ method: 'GET', url: '/api/admin/settings', headers: { ...PROXIED, cookie: sid }, remoteAddress: '192.0.2.77' });
+    assert.equal(view.json().proxy.seen.origin, 'https://sign.example.test');
+    assert.equal(view.json().proxy.seen.ip, '203.0.113.9');
+    // The old proxy address is no longer trusted, without a restart.
+    const old = await http.inject({ method: 'GET', url: '/api/admin/settings', headers: { ...PROXIED, cookie: sid }, remoteAddress: NPM });
+    assert.equal(old.statusCode, 302, 'its forwarded protocol is ignored now, so the plain request is redirected');
   });
 });
 

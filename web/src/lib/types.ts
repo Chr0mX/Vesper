@@ -522,6 +522,7 @@ export interface AdminSettings {
   config: Record<string, unknown> & { note: string; keyProvider: string };
   /** The port the server listens on now; null when the server cannot report it. */
   listeningPort: number | null;
+  proxy: { publicBaseUrl: string; trustedProxies: string[]; seen: { origin: string | null; ip: string; peer: string | null; forwarded: boolean } };
 }
 
 export type FirewallResult = 'updated' | 'none' | 'failed' | 'not-windows' | 'unchanged';
