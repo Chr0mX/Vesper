@@ -77,7 +77,7 @@ A home-screen app on an iPhone belongs to its address. After a port change, open
 
 ### Moving from an older version
 
-Versions before this one kept their data in `C:\ProgramData\Vesper`, set a machine variable `VESPER_DATA_DIR`, and used ports 8080 and 8443. `start.bat` warns when it finds them. Double-click **`cleanup-old.bat`** to deal with them. It asks before changing anything:
+Versions before this one kept their data in `C:\ProgramData\Vesper` or in `server\data` inside the repository, set a machine variable `VESPER_DATA_DIR`, and used ports 8080 and 8443. `start.bat` warns when it finds them. Double-click **`cleanup-old.bat`** to deal with them. It asks before changing anything:
 
 - **Old data folder:** move it into `<repository>\data` (users, credentials, IPAs and the master key are kept), delete it, or keep it.
 - **Machine variable:** removed.

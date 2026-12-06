@@ -3,7 +3,7 @@
     Removes what an older Vesper installation left outside this folder.
 
 .DESCRIPTION
-    Earlier versions kept their data in C:\ProgramData\Vesper, set a machine environment variable
+    Earlier versions kept their data in C:\ProgramData\Vesper or in <repository>\server\data, set a machine environment variable
     VESPER_DATA_DIR, ran the background task from there and opened ports 8080 and 8443. This
     script finds those leftovers, shows them, and asks before changing anything:
 

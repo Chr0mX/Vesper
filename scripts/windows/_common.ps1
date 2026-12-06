@@ -112,9 +112,11 @@ function Get-OldInstallItems {
     $items = @()
     $machineDir = [Environment]::GetEnvironmentVariable('VESPER_DATA_DIR', 'Machine')
     if ($machineDir) { $items += [pscustomobject]@{ Kind = 'variable'; Detail = "Machine environment variable VESPER_DATA_DIR = $machineDir" } }
-    foreach ($dir in @($script:OldDataDir, $machineDir) | Where-Object { $_ } | Select-Object -Unique) {
+    # Builds before <repository>\data used a data folder next to wherever the server was started, usually server\data.
+    $legacy = Join-Path $script:ServerDir 'data'
+    foreach ($dir in @($script:OldDataDir, $legacy, $machineDir) | Where-Object { $_ } | Select-Object -Unique) {
         $full = [IO.Path]::GetFullPath($dir)
-        if ($full -ne [IO.Path]::GetFullPath($script:DataDir) -and (Test-Path -LiteralPath $full)) {
+        if ($full -ne [IO.Path]::GetFullPath($script:DataDir) -and (Test-Path -LiteralPath $full) -and (Get-ChildItem -LiteralPath $full -Force -ErrorAction SilentlyContinue | Select-Object -First 1)) {
             $items += [pscustomobject]@{ Kind = 'folder'; Detail = $full }
         }
     }
