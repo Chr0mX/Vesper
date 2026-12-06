@@ -1,0 +1,44 @@
+# Signing material and secrets: never commit
+*.p12
+*.pfx
+*.cer
+*.crt
+*.der
+*.pem
+*.key
+*.mobileprovision
+*.provisionprofile
+*.keychain
+*.keychain-db
+.env
+.env.*
+!.env.example
+secrets/
+credentials/
+
+# Application payloads and user data
+*.ipa
+*.deb
+*.dylib
+*.tipa
+data/
+storage/
+uploads/
+backups/
+*.sqlite
+*.sqlite3
+*.db
+
+# Logs and temporary files
+logs/
+*.log
+tmp/
+temp/
+
+# Operating system and editor files
+Thumbs.db
+Desktop.ini
+.DS_Store
+.vscode/
+.idea/
+*.swp
