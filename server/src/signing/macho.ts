@@ -25,10 +25,12 @@ export const LC_ENCRYPTION_INFO = 0x21;
 export const LC_VERSION_MIN_IPHONEOS = 0x25;
 export const LC_ENCRYPTION_INFO_64 = 0x2c;
 export const LC_BUILD_VERSION = 0x32;
-export const LC_LOAD_WEAK_DYLIB = 0x18 | LC_REQ_DYLD;
-export const LC_RPATH = 0x1c | LC_REQ_DYLD;
-export const LC_REEXPORT_DYLIB = 0x1f | LC_REQ_DYLD;
-export const LC_LOAD_UPWARD_DYLIB = 0x23 | LC_REQ_DYLD;
+// Written as unsigned literals: `0x18 | LC_REQ_DYLD` is a negative int32 in JavaScript, which
+// never equals a command read with readUInt32LE and cannot be written with writeUInt32LE.
+export const LC_LOAD_WEAK_DYLIB = 0x80000018;
+export const LC_RPATH = 0x8000001c;
+export const LC_REEXPORT_DYLIB = 0x8000001f;
+export const LC_LOAD_UPWARD_DYLIB = 0x80000023;
 
 export const CPU_TYPE_X86 = 7;
 export const CPU_TYPE_ARM = 12;

@@ -598,11 +598,11 @@ function TlsSection() {
                 <Button
                   pending={act.pending}
                   onClick={async () => {
-                    if (!(await confirm({ title: 'Issue a new server certificate?', body: 'The local CA stays the same, so devices that trust it keep working. Restart Vesper afterwards so the listener uses the new certificate.', confirm: 'Issue certificate' }))) return;
+                    if (!(await confirm({ title: 'Issue a new server certificate?', body: 'The local CA stays the same, so devices that trust it keep working. The running server switches to the new certificate right away.', confirm: 'Issue certificate' }))) return;
                     await act.run(async () => {
                       await post('/api/admin/tls/regenerate');
                       tls.reload();
-                      toast('New certificate issued; restart Vesper to use it');
+                      toast('New server certificate in use');
                     });
                   }}
                 >

@@ -7,8 +7,9 @@ import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { defaultConfig, resolvePaths } from '../src/config.js';
 import { createContext } from '../src/bootstrap.js';
 import { buildApp } from '../src/app.js';
-import { createZip, listZip } from '../src/archive/zip.js';
-import { buildTestApp, makeP12, makeProfile, testPki } from './helpers/pki.js';
+import { createZip, extractZip, listZip } from '../src/archive/zip.js';
+import { parseSlices } from '../src/signing/macho.js';
+import { buildTestApp, fixtureMachO, makeDeb, makeP12, makeProfile, testPki } from './helpers/pki.js';
 import type { AppContext } from '../src/context.js';
 import { parsePlistDict } from '../src/util/plist.js';
 
@@ -187,6 +188,45 @@ test('full API flow', async (t) => {
     assert.equal(ranged.rawPayload.toString('latin1'), 'PK\x03\x04');
   });
 
+  await t.test('a .dylib tweak is injected, loaded by the executable and signed', async () => {
+    const up = await user.upload('dylib', 'libVesperTweak.dylib', fixtureMachO('TestTweak'), 64 * 1024);
+    const tweak = await user.json('POST', '/api/tweaks', { uploadId: up });
+    const r = await user.json('POST', '/api/jobs', { ipaIds: [ipaId], certificateId: certId, profileIds: [profileId], options: { tweakIds: [tweak.id] } });
+    const j = await waitForJob(user, r.jobIds[0]);
+    assert.equal(j.status, 'completed', JSON.stringify({ error: j.error, events: j.events }));
+    assert.equal(j.report.outcome.verified, true);
+    const out = path.join(dir, 'tweaked.ipa');
+    fs.writeFileSync(out, (await user.call('GET', `/api/jobs/${j.id}/download`)).rawPayload);
+    const names = (await listZip(out, 1000)).map((e) => e.name);
+    assert.ok(names.includes('Payload/Test.app/Frameworks/libVesperTweak.dylib'), names.join('\n'));
+    const x = fs.mkdtempSync(path.join(dir, 'tweaked-'));
+    await extractZip(out, x, { maxEntries: 1000, maxTotalBytes: 64 * 1024 * 1024, filter: (n) => n === 'Payload/Test.app/TestApp' });
+    for (const slice of parseSlices(fs.readFileSync(path.join(x, 'Payload/Test.app/TestApp')))) {
+      assert.ok(slice.dylibs.some((d) => d.name.endsWith('/libVesperTweak.dylib')), `load commands: ${slice.dylibs.map((d) => d.name).join(', ')}`);
+    }
+  });
+
+  await t.test('a .deb tweak is unpacked, its dylib injected and the app signed', async () => {
+    const control = 'Package: com.example.vespertweak\nName: Vesper Deb Test\nVersion: 1.0\nArchitecture: iphoneos-arm\nDescription: test\n';
+    const deb = makeDeb(control, [
+      { path: 'Library/MobileSubstrate/DynamicLibraries/VesperDeb.dylib', data: fixtureMachO('TestTweak'), mode: 0o755 },
+      { path: 'Library/MobileSubstrate/DynamicLibraries/VesperDeb.plist', data: Buffer.from('{ Filter = { Bundles = ( "com.example.vesper.test" ); }; }') },
+    ]);
+    const tweak = await user.json('POST', '/api/tweaks', { uploadId: await user.upload('deb', 'vesper-test.deb', deb, 64 * 1024) });
+    assert.equal(tweak.kind, 'deb');
+    const r = await user.json('POST', '/api/jobs', { ipaIds: [ipaId], certificateId: certId, profileIds: [profileId], options: { tweakIds: [tweak.id] } });
+    const j = await waitForJob(user, r.jobIds[0]);
+    assert.equal(j.status, 'completed', JSON.stringify({ error: j.error, events: j.events }));
+    assert.equal(j.report.outcome.verified, true);
+    const out = path.join(dir, 'deb-tweaked.ipa');
+    fs.writeFileSync(out, (await user.call('GET', `/api/jobs/${j.id}/download`)).rawPayload);
+    const x = fs.mkdtempSync(path.join(dir, 'deb-'));
+    await extractZip(out, x, { maxEntries: 1000, maxTotalBytes: 64 * 1024 * 1024, filter: (n) => n === 'Payload/Test.app/TestApp' });
+    for (const slice of parseSlices(fs.readFileSync(path.join(x, 'Payload/Test.app/TestApp')))) {
+      assert.ok(slice.dylibs.some((d) => d.name.endsWith('/VesperDeb.dylib')), `load commands: ${slice.dylibs.map((d) => d.name).join(', ')}`);
+    }
+  });
+
   await t.test('install link serves a manifest without a session and expires', async () => {
     const r = await user.json('POST', `/api/jobs/${jobId}/install`);
     assert.match(r.itmsUrl, /^itms-services:\/\/\?action=download-manifest&url=https%3A%2F%2Fvesper\.test%2Finstall%2F/);
@@ -207,14 +247,14 @@ test('full API flow', async (t) => {
     assert.equal((await admin.call('GET', `/api/ipas/${ipaId}`)).statusCode, 403);
     assert.equal((await admin.call('GET', `/api/jobs/${jobId}/download`)).statusCode, 403);
     const all = await admin.json('GET', '/api/jobs?all=1');
-    assert.equal(all.length, 1);
+    assert.equal(all.length, 3); // the plain signing job and the two tweak jobs
     assert.equal((await user.call('GET', '/api/jobs?all=1')).statusCode, 403);
   });
 
   await t.test('dashboard, notifications, storage, diagnostics and backup', async () => {
     const d = await user.json('GET', '/api/dashboard');
     assert.equal(d.ipas, 1);
-    assert.equal(d.signed, 1);
+    assert.equal(d.signed, 3);
     const n = await user.json('GET', '/api/notifications');
     assert.ok(n.items.some((x: { kind: string }) => x.kind.startsWith('job')));
     const s = await admin.json('GET', '/api/admin/storage');

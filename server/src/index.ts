@@ -5,9 +5,12 @@ import { configFilePath, loadConfig } from './config.js';
 import { createContext } from './bootstrap.js';
 import { buildApp } from './app.js';
 import { getSettings } from './context.js';
+import { teeOutputToFile } from './util/logfile.js';
 
 async function main() {
   const cfg = loadConfig();
+  // Background runs (the Windows startup task) set VESPER_LOG_FILE=1: there is no console to read.
+  if (process.env.VESPER_LOG_FILE === '1') teeOutputToFile(cfg.paths.logs);
   const { ctx, firstStart } = createContext(cfg);
   const log = (m: string) => console.log(`[vesper] ${m}`);
   log(`Vesper ${ctx.version} — data in ${cfg.dataDir} (config ${configFilePath()})`);

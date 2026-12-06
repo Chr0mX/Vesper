@@ -186,3 +186,49 @@ export function buildTestApp(dir: string, o: { bundleId?: string; minOs?: string
   w('PlugIns/Share.appex/en.lproj/InfoPlist.strings', '"x" = "y";\n');
   return app;
 }
+
+/** A minimal Debian package: ar archive with gzip-compressed ustar control and data tarballs. */
+export function makeDeb(control: string, files: { path: string; data: Buffer; mode?: number }[]): Buffer {
+  const tar = (entries: { path: string; data: Buffer | null; mode: number }[]) => {
+    const blocks: Buffer[] = [];
+    for (const e of entries) {
+      const h = Buffer.alloc(512);
+      h.write(e.path, 0, 100, 'latin1');
+      h.write(`${e.mode.toString(8).padStart(7, '0')}\0`, 100, 'latin1');
+      h.write('0000000\0', 108, 'latin1');
+      h.write('0000000\0', 116, 'latin1');
+      h.write(`${(e.data?.length ?? 0).toString(8).padStart(11, '0')}\0`, 124, 'latin1');
+      h.write(`${Math.floor(Date.now() / 1000).toString(8).padStart(11, '0')}\0`, 136, 'latin1');
+      h.write(e.data ? '0' : '5', 156, 'latin1');
+      h.write('ustar\0', 257, 'latin1');
+      h.write('00', 263, 'latin1');
+      h.fill(0x20, 148, 156);
+      let sum = 0;
+      for (const b of h) sum += b;
+      h.write(`${sum.toString(8).padStart(6, '0')}\0 `, 148, 'latin1');
+      blocks.push(h);
+      if (e.data) blocks.push(e.data, Buffer.alloc((512 - (e.data.length % 512)) % 512));
+    }
+    blocks.push(Buffer.alloc(1024));
+    return zlib.gzipSync(Buffer.concat(blocks));
+  };
+  const dirs = new Set<string>();
+  for (const f of files) {
+    const parts = f.path.split('/').slice(0, -1);
+    for (let i = 1; i <= parts.length; i++) dirs.add(`./${parts.slice(0, i).join('/')}/`);
+  }
+  const data = tar([...[...dirs].sort().map((d) => ({ path: d, data: null, mode: 0o755 })), ...files.map((f) => ({ path: `./${f.path}`, data: f.data, mode: f.mode ?? 0o644 }))]);
+  const ctl = tar([{ path: './control', data: Buffer.from(control), mode: 0o644 }]);
+  const member = (name: string, body: Buffer) => {
+    const h = Buffer.alloc(60, 0x20);
+    h.write(name, 0, 'latin1');
+    h.write('0', 16, 'latin1');
+    h.write('0', 28, 'latin1');
+    h.write('0', 34, 'latin1');
+    h.write('100644', 40, 'latin1');
+    h.write(String(body.length), 48, 'latin1');
+    h.write('`\n', 58, 'latin1');
+    return Buffer.concat([h, body, body.length % 2 ? Buffer.from('\n') : Buffer.alloc(0)]);
+  };
+  return Buffer.concat([Buffer.from('!<arch>\n'), member('debian-binary', Buffer.from('2.0\n')), member('control.tar.gz', ctl), member('data.tar.gz', data)]);
+}
