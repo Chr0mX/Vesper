@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
-import { configFilePath, defaultConfig, loadConfig, saveConfig, ensureDirectories, setConfiguredPort } from './config.js';
+import { configFilePath, defaultConfig, loadConfig, saveConfig, ensureDirectories, setConfiguredPort, updateServerConfig, validateConfig } from './config.js';
 import { createKeyProvider, normalizeRecoveryKey, readRecoveryFile, restoreMasterKeyFromRecovery } from './security/keys.js';
 import { keyForBackup, readBackupHeader, restoreBackup } from './services/backup.js';
 import { createContext } from './bootstrap.js';
@@ -17,6 +17,8 @@ const USAGE = `Vesper administration
   npm run cli -- init-config                 Write a configuration file with the defaults
   npm run cli -- set-port <port>             Set the port for the app and the device trust page
   npm run cli -- show-port                   Print the configured port
+  npm run cli -- set-public-url <https-url>  Fallback public address for install links behind a reverse proxy (or "none")
+  npm run cli -- set-trusted-proxies <ips>   Reverse proxies whose X-Forwarded-* headers are believed (comma list, or "none")
   npm run cli -- recover-key                 Restore the master key on this machine from the recovery key
   npm run cli -- restore <file.vbk>          Restore a backup (stop the server first)
   npm run cli -- reset-password <username>   Set a temporary password that must be changed at sign-in
@@ -60,6 +62,26 @@ async function main() {
       const port = Number(args[0]);
       setConfiguredPort(port);
       console.log(`Port set to ${port} in ${configFilePath()}. Restart Vesper to use it.`);
+      return;
+    }
+    case 'set-public-url': {
+      const raw = (args[0] ?? '').trim();
+      const url = raw === 'none' ? '' : raw.replace(/\/$/, '');
+      if (!url && raw !== 'none') throw new Error('Give an https:// address such as https://sign.example.com, or "none" to clear it');
+      if (url && !/^https:\/\/[^/]+$/.test(url)) throw new Error('The public address must be an https:// origin without a path');
+      updateServerConfig({ publicBaseUrl: url });
+      console.log(`Public address ${url ? `set to ${url}` : 'cleared'} in ${configFilePath()}. Restart Vesper to use it.`);
+      return;
+    }
+    case 'set-trusted-proxies': {
+      const raw = (args[0] ?? '').trim();
+      if (!raw) throw new Error('Give a comma-separated list of proxy addresses (for example 192.168.1.10), or "none"');
+      const list = raw === 'none' ? [] : raw.split(',').map((s) => s.trim()).filter(Boolean);
+      const base = defaultConfig();
+      const problems = validateConfig({ ...base, server: { ...base.server, trustedProxies: list } });
+      if (problems.length) throw new Error(problems.join('; '));
+      updateServerConfig({ trustedProxies: list });
+      console.log(`Trusted proxies ${list.length ? list.join(', ') : 'cleared'} in ${configFilePath()}. Restart Vesper to use them.`);
       return;
     }
     case 'show-port': {

@@ -4,6 +4,7 @@ import { clearSessionCookie, requireUser, setSessionCookie } from '../auth.js';
 import { audit } from '../audit.js';
 import { badRequest, conflict, notFound, str } from '../http/errors.js';
 import { actorOf, body, clientIp, params } from '../http/util.js';
+import { requestIsHttps } from '../http/origin.js';
 import { hashPassword, passwordProblems, verifyPassword } from '../security/passwords.js';
 import { now } from '../db.js';
 
@@ -66,7 +67,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext, secure
     }
     audit(ctx.db, { id: userId, username, ip: clientIp(req) }, 'setup.complete', { type: 'user', id: userId });
     const { token, session } = ctx.auth.createSession(userId, clientIp(req), String(req.headers['user-agent'] ?? ''));
-    setSessionCookie(reply, token, secure, ctx.cfg.security.sessionMaxDays);
+    setSessionCookie(reply, token, secure || requestIsHttps(req), ctx.cfg.security.sessionMaxDays);
     return { ...meView(ctx, session), recoveryKey };
   });
 
@@ -76,7 +77,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext, secure
     const password = typeof b.password === 'string' ? b.password : '';
     try {
       const { token, session } = await ctx.auth.login(username, password, clientIp(req), String(req.headers['user-agent'] ?? ''));
-      setSessionCookie(reply, token, secure, ctx.cfg.security.sessionMaxDays);
+      setSessionCookie(reply, token, secure || requestIsHttps(req), ctx.cfg.security.sessionMaxDays);
       audit(ctx.db, { id: session.user.id, username: session.user.username, ip: clientIp(req) }, 'auth.login');
       return meView(ctx, session);
     } catch (e) {

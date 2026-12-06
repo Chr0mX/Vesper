@@ -7,6 +7,8 @@ import type { AppContext } from './context.js';
 import { CSRF_HEADER, SESSION_COOKIE } from './auth.js';
 import { HttpError } from './http/errors.js';
 import { mimeFor } from './http/util.js';
+import { requestHost, requestIsHttps } from './http/origin.js';
+import { fastifyTrustProxy } from './config.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerAdminRoutes } from './routes/admin.js';
 import { registerCredentialRoutes } from './routes/credentials.js';
@@ -43,7 +45,7 @@ export async function buildApp(ctx: AppContext, opts: AppOptions): Promise<Fasti
   const app = Fastify({
     ...(opts.https ? { https: { key: opts.https.key, cert: opts.https.cert, minVersion: 'TLSv1.2' as const } } : {}),
     logger: opts.logger ? { level: 'info', redact: ['req.headers.cookie', 'req.headers.authorization', `req.headers["${CSRF_HEADER}"]`] } : false,
-    trustProxy: ctx.cfg.server.trustProxy,
+    trustProxy: fastifyTrustProxy(ctx.cfg),
     bodyLimit: 1 << 20,
   });
   await app.register(cookie);
@@ -60,15 +62,18 @@ export async function buildApp(ctx: AppContext, opts: AppOptions): Promise<Fasti
       'Content-Security-Policy',
       "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
     );
-    if (opts.secure) reply.header('Strict-Transport-Security', 'max-age=15552000');
+    if (opts.secure || requestIsHttps(req)) reply.header('Strict-Transport-Security', 'max-age=15552000');
 
     if (opts.redirectToHttps) {
       const p = req.url.split('?')[0];
       const open = p.startsWith('/ca/') || p === '/trust' || p === '/api/health';
-      if (!open) {
-        const host = (req.hostname || 'localhost').replace(/:\d+$/, '');
-        const target = ctx.cfg.server.publicBaseUrl ? `${ctx.cfg.server.publicBaseUrl.replace(/\/$/, '')}${req.url}` : `https://${host}${ctx.cfg.server.port === 443 ? '' : `:${ctx.cfg.server.port}`}${req.url}`;
-        return reply.redirect(target, 302);
+      // A trusted proxy that already terminated HTTPS says so with X-Forwarded-Proto: redirecting
+      // again would loop forever.
+      if (!open && !requestIsHttps(req)) {
+        // The Host header names the address and port the client used, and HTTP and HTTPS share the port.
+        const host = requestHost(req);
+        const base = host ? `https://${host}` : ctx.cfg.server.publicBaseUrl ? ctx.cfg.server.publicBaseUrl.replace(/\/$/, '') : `https://localhost${ctx.cfg.server.port === 443 ? '' : `:${ctx.cfg.server.port}`}`;
+        return reply.redirect(`${base}${req.url}`, 302);
       }
     }
 

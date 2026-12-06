@@ -5,6 +5,7 @@ import { hasPerm, requireUser, SESSION_COOKIE } from '../auth.js';
 import { audit } from '../audit.js';
 import { badRequest, bool, conflict, idParam, int, obj, str } from '../http/errors.js';
 import { actorOf, body, numArray, params, query, sendFile } from '../http/util.js';
+import { requestHost, requestIsHttps } from '../http/origin.js';
 import { randomToken, sha256Hex } from '../security/passwords.js';
 import type { JobOptions } from '../jobs/pipeline.js';
 import type { CustomizeOptions } from '../ipa/customize.js';
@@ -70,12 +71,17 @@ function parseOptions(v: unknown): Omit<JobOptions, 'profileIds'> {
   return out;
 }
 
-/** Origin for links that devices open: the configured public URL, or the HTTPS origin the request arrived on. */
+/**
+ * Origin for links that devices open. It is the HTTPS address the request arrived on (the public
+ * name from X-Forwarded-Host behind a trusted proxy, the LAN address or name on direct access), so
+ * both ways in produce links that work. The configured public URL is the fallback when the request
+ * is not HTTPS or carries no usable host. Over-the-air installation needs HTTPS, hence null otherwise.
+ */
 export function publicOrigin(ctx: AppContext, req: FastifyRequest): string | null {
+  const host = requestHost(req);
+  if (host && requestIsHttps(req)) return `https://${host}`;
   if (ctx.cfg.server.publicBaseUrl) return ctx.cfg.server.publicBaseUrl.replace(/\/$/, '');
-  if (!ctx.tls.getStatus().enabled) return null;
-  const host = (req.hostname || 'localhost').replace(/:\d+$/, '');
-  return `https://${host}${ctx.cfg.server.port === 443 ? '' : `:${ctx.cfg.server.port}`}`;
+  return null;
 }
 
 export function registerJobRoutes(app: FastifyInstance, ctx: AppContext) {

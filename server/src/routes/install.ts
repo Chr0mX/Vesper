@@ -8,6 +8,7 @@ import { sha256Hex } from '../security/passwords.js';
 import { buildXmlPlist } from '../util/plist.js';
 import { now } from '../db.js';
 import { publicOrigin } from './jobs.js';
+import { requestHost } from '../http/origin.js';
 
 /**
  * Over-the-air installation (spec 9.5). iOS fetches these without cookies, so access is by an
@@ -25,7 +26,7 @@ export function registerInstallRoutes(app: FastifyInstance, ctx: AppContext) {
     return { token, row, out };
   };
 
-  const origin = (req: FastifyRequest) => publicOrigin(ctx, req) ?? `${req.protocol}://${req.host}`;
+  const origin = (req: FastifyRequest) => publicOrigin(ctx, req) ?? `https://${requestHost(req) ?? 'localhost'}`;
 
   app.get('/install/:token/manifest.plist', async (req, reply) => {
     const { token, row, out } = resolve(req);

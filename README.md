@@ -10,7 +10,7 @@ Version 0.1.0, on the branch `feature/platform-v1`. The server and the web app a
 
 | Area | Status |
 |---|---|
-| Server, accounts, roles, credentials, IPA library, uploads, jobs, tweak injection (.deb and .dylib), backups | Automated tests pass (34, plus one optional comparison against zsign). |
+| Server, accounts, roles, credentials, IPA library, uploads, jobs, tweak injection (.deb and .dylib), backups | Automated tests pass (43, plus one optional comparison against zsign). |
 | Signing engine | Output is checked against zsign's when a zsign binary is available. Not yet installed and launched on a device. |
 | Web app | Every page was run in Chromium at phone and desktop sizes, in light and dark mode. Not yet run in Safari on an iPhone. |
 | Apple ID sign-in and provisioning, remote Anisette | Implemented from AltSign, icloud-auth and omnisette, but never run against Apple's servers. |
@@ -127,11 +127,46 @@ These settings live in `data\vesper.config.json`. Restart Vesper after editing i
 - **Domain with a public certificate.** Set the following, and point the certificate tool's renewal hook at a restart of Vesper:
   - `"tls": { "mode": "files", "certFile": "...", "keyFile": "..." }`, with PEM files from your ACME client. A DNS challenge needs no open port.
   - `server.publicBaseUrl`, for example `"https://vesper.example.com"`.
-- **Behind a reverse proxy.** Set `server.trustProxy` to `true`, and set `server.publicBaseUrl` to the proxy's address.
+- **Behind a reverse proxy.** See "Behind a reverse proxy" below.
 
 Only the `files` certificate mode needs a restart after renewal; files mode reads the certificate only at start. A local-CA certificate reissued from **System settings** is used immediately.
 
 The firewall rule allows the port on **Private** networks only. Set your network to Private in **Settings → Network & internet**. Do not forward the port from the internet unless you deliberately put Vesper behind a domain and a hardened proxy.
+
+## Behind a reverse proxy
+
+Example: `https://sign.example.com` → Cloudflare → Nginx Proxy Manager (NPM) on another host → Vesper at `https://<pc-ip>:8443`. The direct address `https://<pc-ip>:8443` keeps working at the same time.
+
+**On the PC** (stop Vesper first; run the commands from the `server` folder, or use `start.bat -Port 8443` for the port):
+
+```bash
+npm run cli -- set-port 8443
+npm run cli -- set-trusted-proxies 192.168.1.10
+npm run cli -- set-public-url https://sign.example.com
+```
+
+- `set-trusted-proxies` takes the address of the machine that connects to Vesper (NPM), or a CIDR range. Vesper only believes `X-Forwarded-Proto`, `X-Forwarded-Host` and `X-Forwarded-For` from those addresses, so a device on the LAN cannot fake them. The configuration key is `server.trustedProxies`.
+- Install links, the trust page and redirects use the address the request arrived on: the public name through the proxy, the LAN address or name directly. `server.publicBaseUrl` is only the fallback when a request carries no usable host. The same values can be set with the environment variables `VESPER_TRUSTED_PROXIES` (comma-separated) and `VESPER_PUBLIC_URL`.
+- Vesper does not redirect a request again when the proxy has already said `X-Forwarded-Proto: https`, and the session cookie is `Secure` in that case, so there is no redirect loop.
+- The server listens on all addresses (`server.host` is `0.0.0.0`). The firewall rule allows **Private** networks only, so the network adapter that faces the proxy has to be set to Private, or the proxy cannot connect.
+- Cloudflare: use SSL/TLS mode **Full** (or Full strict with a Cloudflare Origin certificate on NPM). Flexible sends plain HTTP to NPM and is not supported for installing apps.
+- The client address in the audit log and for sign-in lockouts is the first address in `X-Forwarded-For`. Through Cloudflare, NPM sees Cloudflare's address, so unless NPM is set up to use the real client address, all remote users appear with the same address.
+
+**In NPM** (Proxy Host): Scheme `https`, Forward Hostname `<pc-ip>`, Forward Port `8443`, Websockets Support on. In the **Advanced** tab:
+
+```nginx
+proxy_ssl_server_name on;
+proxy_ssl_name $host;
+proxy_ssl_verify off;          # Vesper's certificate is signed by its own local CA
+
+client_max_body_size 64m;      # uploads are sent in 8 MB pieces; nginx's default of 1 MB rejects them
+proxy_request_buffering off;
+proxy_buffering off;           # job progress is streamed
+proxy_read_timeout 3600s;
+proxy_send_timeout 3600s;
+```
+
+Cloudflare limits a request to 100 MB on its free plan; Vesper's upload pieces are far below that.
 
 ## Running in the background
 
@@ -193,6 +228,8 @@ Command-line tools, for use while Vesper is stopped. Run them from the `server` 
 | `npm run cli -- tls-regenerate` | Issue a new HTTPS server certificate from the local CA. |
 | `npm run cli -- tls-fingerprint` | Print the CA fingerprint. |
 | `npm run cli -- set-port <port>` | Set the port for the next start. |
+| `npm run cli -- set-public-url <https-url>` | Fallback public address for install links behind a reverse proxy (`none` clears it). |
+| `npm run cli -- set-trusted-proxies <ips>` | Reverse proxies whose `X-Forwarded-*` headers are believed (comma-separated, `none` clears). |
 
 On Windows, the master key is protected with DPAPI (machine scope). On other systems it is a key file in `data/secrets`.
 

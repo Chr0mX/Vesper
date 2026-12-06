@@ -4,6 +4,7 @@ import { requirePerm, requireUser } from '../auth.js';
 import { audit } from '../audit.js';
 import { badRequest, notFound, obj, str } from '../http/errors.js';
 import { actorOf, body, contentDisposition, numArray } from '../http/util.js';
+import { requestHost } from '../http/origin.js';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
@@ -77,8 +78,8 @@ export function registerSystemRoutes(app: FastifyInstance, ctx: AppContext) {
   /** Plain page reachable over HTTP, so a new device can trust the CA before it can open the HTTPS app. */
   app.get('/trust', async (req, reply) => {
     const st = ctx.tls.getStatus();
-    const host = (req.hostname || 'localhost').replace(/:\d+$/, '');
-    const httpsUrl = ctx.cfg.server.publicBaseUrl || `https://${host}${ctx.cfg.server.port === 443 ? '' : `:${ctx.cfg.server.port}`}/`;
+    const host = requestHost(req);
+    const httpsUrl = host ? `https://${host}/` : ctx.cfg.server.publicBaseUrl ? `${ctx.cfg.server.publicBaseUrl.replace(/\/$/, '')}/` : `https://localhost:${ctx.cfg.server.port}/`;
     const ca = st.mode === 'local-ca';
     const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Trust this Vesper server</title><style>
