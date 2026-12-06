@@ -792,8 +792,8 @@ function ProxySection({ proxy: initial }: { proxy: AdminSettings['proxy'] }) {
             });
           }}
         >
-          <Field label="Trusted proxies" help="Address of the machine that connects to Vesper for the proxy, for example the Nginx Proxy Manager address (several allowed, separated by commas; ranges like 192.168.69.0/24 work). Only these may set the forwarded address and protocol.">
-            {(p) => <input className="input" {...p} value={proxies} onChange={(e) => setProxies(e.target.value)} placeholder="192.168.69.101" spellCheck={false} autoCapitalize="off" />}
+          <Field label="Trusted proxies" help="Address of the machine that connects to Vesper for the proxy, for example the Nginx Proxy Manager address (several allowed, separated by commas; ranges like 192.168.1.0/24 work). Only these may set the forwarded address and protocol.">
+            {(p) => <input className="input" {...p} value={proxies} onChange={(e) => setProxies(e.target.value)} placeholder="192.168.1.10" spellCheck={false} autoCapitalize="off" />}
           </Field>
           <Field label="Public address" help="Used for install links only when a request carries no usable address. Direct LAN access keeps using its own address.">
             {(p) => <input className="input" {...p} type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://sign.example.com" spellCheck={false} autoCapitalize="off" />}
