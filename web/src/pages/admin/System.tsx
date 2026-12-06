@@ -132,7 +132,7 @@ export function AnisetteAdminPage() {
                       }}
                     >
                       <Field label="List address" help="Leave empty to stop syncing.">
-                        {(p) => <input className="input" {...p} type="url" placeholder="https://example.org/servers.json" value={listUrl ?? s.listUrl} onChange={(e) => setListUrl(e.target.value)} spellCheck={false} autoCapitalize="off" />}
+                        {(p) => <input className="input" {...p} type="url" placeholder="https://servers.sidestore.io/servers.json" value={listUrl ?? s.listUrl} onChange={(e) => setListUrl(e.target.value)} spellCheck={false} autoCapitalize="off" />}
                       </Field>
                       <div className="form-actions">
                         <Button type="submit" pending={act.pending} disabled={listUrl === null || listUrl.trim() === s.listUrl}>

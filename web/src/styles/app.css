@@ -553,6 +553,12 @@ table.data td.nowrap {
 .server-row.off .row-sub {
   color: var(--text-3);
 }
+.server-row .row-sub {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
 .server-row .row-title {
   display: flex;
   flex-wrap: wrap;

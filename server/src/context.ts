@@ -59,6 +59,8 @@ export interface RuntimeSettings {
   anisette: { mode: 'auto' | 'local' | 'remote' | 'manual'; manualServerId: number | null; listUrl: string; refreshHours: number; failover: boolean };
 }
 
+/** The SideStore community list of Anisette v3 servers (JSON: {"servers":[{"name","address"}]}); the owner chose it as the default. */
+export const DEFAULT_ANISETTE_LIST_URL = 'https://servers.sidestore.io/servers.json';
 export const DEFAULT_SETTINGS: RuntimeSettings = {
   installLinkMinutes: 60,
   defaultMaxConcurrentJobs: 2,
@@ -68,7 +70,7 @@ export const DEFAULT_SETTINGS: RuntimeSettings = {
   defaultStorageQuotaMb: 0,
   storageWarningPercent: 90,
   backup: { enabled: false, intervalHours: 24, keep: 7, includeIpas: false, destination: '' },
-  anisette: { mode: 'auto', manualServerId: null, listUrl: '', refreshHours: 24, failover: true },
+  anisette: { mode: 'auto', manualServerId: null, listUrl: DEFAULT_ANISETTE_LIST_URL, refreshHours: 24, failover: true },
 };
 
 export function getSettings(db: Db): RuntimeSettings {
