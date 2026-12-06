@@ -279,6 +279,25 @@ const MIGRATIONS: string[] = [
     verify_result TEXT
   );
   `,
+  `
+  CREATE TABLE notifications (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    ts INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    link TEXT,
+    read_at INTEGER
+  );
+  CREATE INDEX notifications_user ON notifications(user_id, ts);
+  ALTER TABLE jobs ADD COLUMN stage TEXT;
+  ALTER TABLE jobs ADD COLUMN output_sha256 TEXT;
+  ALTER TABLE certificates ADD COLUMN issuer_der TEXT;
+  ALTER TABLE tweaks ADD COLUMN compatible INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE ipas ADD COLUMN executable TEXT;
+  ALTER TABLE apple_accounts ADD COLUMN anisette_identity_id INTEGER;
+  `,
 ];
 
 export class Db {
@@ -311,6 +330,12 @@ export class Db {
 
   all<T = Row>(sql: string, ...params: SQLInputValue[]): T[] {
     return this.raw.prepare(sql).all(...params) as T[];
+  }
+
+  /** First column of the first row as a number (0 when there is no row). */
+  scalar(sql: string, ...params: SQLInputValue[]): number {
+    const row = this.raw.prepare(sql).get(...params) as Row | undefined;
+    return row ? Number(Object.values(row)[0] ?? 0) : 0;
   }
 
   run(sql: string, ...params: SQLInputValue[]): { changes: number; lastInsertRowid: number } {

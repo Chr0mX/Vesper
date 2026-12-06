@@ -9,7 +9,7 @@ import {
 import { body, children, oidToString, raw, readTlv } from '../util/der.js';
 import { isDict, parsePlistDict, type PlistDict } from '../util/plist.js';
 import { findNestedBundles, listFiles, readBundleInfo } from './signer.js';
-import { parseProfile } from './profile.js';
+import { parseProfile, bundleIdMatches, type ProvisioningProfile } from './profile.js';
 
 export interface SliceReport {
   arch: string;
@@ -190,6 +190,39 @@ export function verifyMachO(file: Buffer, expect: MachOExpectations = {}): MachO
   return { ok: errors.length === 0, errors, slices };
 }
 
+// ---------------------------------------------------------------- entitlements vs profile
+
+function valueAllowed(signed: unknown, allowed: unknown): boolean {
+  if (typeof allowed === 'string' && typeof signed === 'string') {
+    if (allowed === '*') return true;
+    if (allowed.endsWith('*')) return signed.startsWith(allowed.slice(0, -1));
+    return signed === allowed;
+  }
+  if (Array.isArray(signed)) {
+    const list = Array.isArray(allowed) ? allowed : [allowed];
+    return signed.every((v) => list.some((a) => valueAllowed(v, a)));
+  }
+  if (Array.isArray(allowed)) return allowed.some((a) => valueAllowed(signed, a));
+  if (typeof signed === 'boolean') return signed === false || allowed === true;
+  return JSON.stringify(signed) === JSON.stringify(allowed);
+}
+
+/** Lists signed entitlements the profile does not grant. */
+export function entitlementProblems(signedXml: string, profile: ProvisioningProfile): string[] {
+  const problems: string[] = [];
+  let signed: PlistDict;
+  try {
+    signed = parsePlistDict(signedXml);
+  } catch {
+    return ['the embedded entitlements are not a valid plist'];
+  }
+  for (const [k, v] of Object.entries(signed)) {
+    if (!(k in profile.entitlements)) problems.push(`entitlement ${k} is not granted by the profile`);
+    else if (!valueAllowed(v, profile.entitlements[k])) problems.push(`entitlement ${k} has a value the profile does not allow`);
+  }
+  return problems;
+}
+
 // ---------------------------------------------------------------- bundles
 
 export interface BundleVerifyReport {
@@ -270,15 +303,27 @@ export function verifyBundle(appDir: string): BundleVerifyReport {
     const sha = r.slices[0]?.signerSha1 ?? null;
     if (b.isRoot) signerSha1 = sha;
     const profPath = path.join(b.dir, 'embedded.mobileprovision');
-    if (fs.existsSync(profPath)) {
+    const rootProfPath = path.join(appDir, 'embedded.mobileprovision');
+    const usedProf = fs.existsSync(profPath) ? profPath : fs.existsSync(rootProfPath) ? rootProfPath : null;
+    if (usedProf) {
       try {
-        const prof = parseProfile(fs.readFileSync(profPath));
-        if (sha && !prof.certificateSha1s.includes(sha.toUpperCase())) errors.push(`${label}: the signing certificate is not included in embedded.mobileprovision`);
-        if (prof.expires && prof.expires.getTime() < Date.now()) errors.push(`${label}: embedded.mobileprovision expired on ${prof.expires.toISOString()}`);
+        const prof = parseProfile(fs.readFileSync(usedProf));
+        const own = usedProf === profPath;
+        if (own && sha && !prof.certificateSha1s.includes(sha.toUpperCase())) errors.push(`${label}: the signing certificate is not included in embedded.mobileprovision`);
+        if (own && prof.expires && prof.expires.getTime() < Date.now()) errors.push(`${label}: embedded.mobileprovision expired on ${prof.expires.toISOString()}`);
+        const slice = r.slices[0];
+        const isExec = !!slice?.entitlementsXml && !/<dict\/>/.test(slice.entitlementsXml);
+        if (isExec) {
+          if (slice.teamId && slice.teamId !== prof.teamId) errors.push(`${label}: signed with team ${slice.teamId}, profile belongs to team ${prof.teamId}`);
+          if (!bundleIdMatches(prof.bundlePattern, b.bundleId)) {
+            (own || b.isRoot ? errors : warnings).push(`${label}: bundle ID ${b.bundleId} is not covered by the profile's App ID ${prof.applicationIdentifier}`);
+          }
+          for (const p of entitlementProblems(slice.entitlementsXml!, prof)) (own || b.isRoot ? errors : warnings).push(`${label}: ${p}`);
+        }
       } catch (e) {
         errors.push(`${label}: embedded.mobileprovision cannot be read (${(e as Error).message})`);
       }
-    } else if (b.isRoot) errors.push('app: embedded.mobileprovision is missing');
+    } else errors.push('app: embedded.mobileprovision is missing');
   }
 
   for (const rel of listFiles(appDir)) {

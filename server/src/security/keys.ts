@@ -111,7 +111,7 @@ export function normalizeRecoveryKey(text: string): string {
   return text.toUpperCase().replace(/[^A-Z0-9]/g, '');
 }
 
-interface RecoveryFile {
+export interface RecoveryFile {
   version: 1;
   salt: string;
   iv: string;
