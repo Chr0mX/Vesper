@@ -107,6 +107,9 @@ test('full API flow', async (t) => {
     user.csrf = me.csrfToken;
     assert.equal(me.user.mustChangePassword, true);
     assert.equal((await user.call('GET', '/api/ipas')).statusCode, 403);
+    // The app reads these on every start, also when reloaded on the password-change screen.
+    assert.equal((await user.call('GET', '/api/setup')).statusCode, 200);
+    assert.equal((await user.call('GET', '/api/health')).statusCode, 200);
     await user.json('POST', '/api/auth/password', { currentPassword: r.temporaryPassword, newPassword: 'wonderland-pass-2026' });
     assert.equal((await user.call('GET', '/api/ipas')).statusCode, 200);
   });

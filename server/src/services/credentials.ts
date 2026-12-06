@@ -103,9 +103,11 @@ export class CredentialService {
 
   listCertificates(user: SessionUser, opts: { all?: boolean } = {}) {
     if (opts.all) {
-      if (!hasPerm(user, 'admin.credentials')) throw forbidden();
-      // Administrators see shared certificates and metadata of personal ones (never key material).
-      return this.db.all('SELECT * FROM certificates ORDER BY created_at DESC').map(certView);
+      // Credential administrators see shared certificates and metadata of personal ones (never key
+      // material); assignment administrators only need the shared ones they can assign.
+      if (hasPerm(user, 'admin.credentials')) return this.db.all('SELECT * FROM certificates ORDER BY created_at DESC').map(certView);
+      if (hasPerm(user, 'admin.assignments')) return this.db.all("SELECT * FROM certificates WHERE scope = 'shared' ORDER BY created_at DESC").map(certView);
+      throw forbidden();
     }
     const ids = this.usableIds(user, 'certificate');
     for (const r of this.db.all("SELECT id FROM certificates WHERE scope = 'personal' AND owner_id = ?", user.id)) ids.add(r.id);
@@ -115,8 +117,9 @@ export class CredentialService {
 
   listProfiles(user: SessionUser, opts: { all?: boolean } = {}) {
     if (opts.all) {
-      if (!hasPerm(user, 'admin.credentials')) throw forbidden();
-      return this.db.all('SELECT * FROM profiles ORDER BY created_at DESC').map(profileView);
+      if (hasPerm(user, 'admin.credentials')) return this.db.all('SELECT * FROM profiles ORDER BY created_at DESC').map(profileView);
+      if (hasPerm(user, 'admin.assignments')) return this.db.all("SELECT * FROM profiles WHERE scope = 'shared' ORDER BY created_at DESC").map(profileView);
+      throw forbidden();
     }
     const ids = this.usableIds(user, 'profile');
     for (const r of this.db.all("SELECT id FROM profiles WHERE scope = 'personal' AND owner_id = ?", user.id)) ids.add(r.id);

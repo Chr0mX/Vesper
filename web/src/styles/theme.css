@@ -1,0 +1,115 @@
+/*
+ * Vesper theme: the one place for shared values. Pages and components use these
+ * custom properties only. Spacing stands on a 4px base; type sizes are in rem so
+ * they follow the reader's own text-size setting. Colours come in a light and a
+ * dark scheme that follow the system; the accent is taken from the icon's feather.
+ */
+:root {
+  --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+
+  /* Spacing: multiples of 4px. */
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 20px;
+  --s-6: 24px;
+  --s-8: 32px;
+  --s-10: 40px;
+  --s-12: 48px;
+
+  /* Heights of controls and bars (touch targets are 44px). */
+  --h-control: 44px;
+  --h-control-sm: 32px;
+  --h-row: 56px;
+  --h-tabbar: 56px;
+  --w-sidebar: 248px;
+  --w-content: 1120px;
+
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --r-full: 999px;
+
+  /* Type roles: size / weight / line height. */
+  --t-caption: 0.75rem;
+  --t-small: 0.8125rem;
+  --t-body: 0.9375rem;
+  --t-input: max(1rem, 16px); /* iOS zooms into inputs smaller than 16px */
+  --t-section: 1.0625rem;
+  --t-title: 1.375rem;
+  --t-stat: 1.75rem;
+  --lh-tight: 1.25;
+  --lh-body: 1.45;
+  --w-regular: 400;
+  --w-medium: 500;
+  --w-semibold: 600;
+  --w-bold: 700;
+
+  --dur: 160ms;
+
+  /* Light scheme. */
+  --bg: #f6f6f9;
+  --surface: #ffffff;
+  --surface-2: #f0eff5;
+  --surface-hover: #ebe9f3;
+  --border: #e1dfea;
+  --border-strong: #c9c6d6;
+  --text: #16151d;
+  --text-2: #55536a;
+  --text-3: #75738a;
+  --accent: #5b3fd0;
+  --accent-hover: #4d33bd;
+  --accent-text: #ffffff;
+  --accent-soft: #ece8fd;
+  --accent-soft-text: #4a32b5;
+  --ok: #17784b;
+  --ok-soft: #e2f4ea;
+  --warn: #935200;
+  --warn-soft: #fcf0dc;
+  --danger: #c02633;
+  --danger-hover: #a81f2b;
+  --danger-text: #ffffff;
+  --danger-soft: #fce6e8;
+  --info: #1f5fbf;
+  --info-soft: #e3edfb;
+  --focus: #6d4ce0;
+  --overlay: rgba(14, 13, 20, 0.45);
+  --shadow: 0 8px 28px rgba(20, 16, 40, 0.14);
+  --brand-gradient: linear-gradient(135deg, #203291 0%, #5e2fb6 60%, #b839e9 100%);
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #000000;
+    --surface: #111116;
+    --surface-2: #1a1a21;
+    --surface-hover: #22222b;
+    --border: #26262f;
+    --border-strong: #3a3a46;
+    --text: #ecebf3;
+    --text-2: #a9a8b8;
+    --text-3: #868597;
+    --accent: #8a6dff;
+    --accent-hover: #9b82ff;
+    --accent-text: #ffffff;
+    --accent-soft: #231c40;
+    --accent-soft-text: #c4b6ff;
+    --ok: #46d394;
+    --ok-soft: #0f2a1e;
+    --warn: #f2b14c;
+    --warn-soft: #2d2210;
+    --danger: #ff6b74;
+    --danger-hover: #ff8088;
+    --danger-text: #1d0609;
+    --danger-soft: #34151a;
+    --info: #7aaeff;
+    --info-soft: #132238;
+    --focus: #a48cff;
+    --overlay: rgba(0, 0, 0, 0.6);
+    --shadow: 0 10px 32px rgba(0, 0, 0, 0.55);
+    color-scheme: dark;
+  }
+}

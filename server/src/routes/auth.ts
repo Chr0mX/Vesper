@@ -55,7 +55,8 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext, secure
     if (!role) throw new Error('Administrator role missing');
     const userId = ctx.db.tx(() => {
       if (ctx.db.scalar('SELECT COUNT(*) FROM users') > 0) throw conflict('Setup has already been completed');
-      return ctx.db.run('INSERT INTO users (username, password_hash, role_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?)', username, hash, role.id, now(), now()).lastInsertRowid;
+      // Setup signs the administrator in, so it counts as their first sign-in.
+      return ctx.db.run('INSERT INTO users (username, password_hash, role_id, created_at, updated_at, last_login_at) VALUES (?, ?, ?, ?, ?, ?)', username, hash, role.id, now(), now(), now()).lastInsertRowid;
     });
     const enc = ctx.db.getSetting<string | null>('setup.recoveryKey', null);
     let recoveryKey: string | null = null;

@@ -1561,16 +1561,16 @@ Decided by the project owner on 2026-12-06.
 - **Name:** Vesper. Chosen by the owner over the shortlist (Bundlesmith, Sealyard, Provyard, Ipawright).
 - **Repository:** `Vesper`, private, under the owner's GitHub account.
 - **Icon direction:** a purple-to-violet gradient feather on a white rounded-square tile. The owner-supplied reference is `docs/brand/vesper-icon-reference.jpg`.
+- **Icon, final (2026-12-06):** the owner replaced the white tile with a dark one: a blue-to-magenta feather with vein detail on a black tile. Source: `docs/brand/vesper-icon-dark-reference.jpg` (owner-supplied, 976×1073 JPEG). Master: `docs/brand/vesper-icon-1024.png`, made by cropping inside the tile, padding to a square with black and painting the grey corners black (an opaque square; iOS applies its own corner mask). The tile in the source is about 816 px wide, so the 1024 master is a 1.26× upscale. All PWA icons and iOS launch images are rendered from the master by `web/scripts/render-icons.mjs`.
 
 Known naming facts, recorded at approval time:
 
 - "Vesper" is a widely used name on GitHub (about 3,500 repositories), including a discontinued iOS note-taking app of the same name. No active iOS signing product named Vesper was found.
 
-Open icon work, required before Phase 2 PWA assets:
+Icon work status:
 
-- The reference is a 610×705 JPEG screenshot with a dark border. It is not usable directly as an app icon.
-- A clean square master is needed: at least 1024×1024, preferably vector (SVG), opaque background. iOS applies its own corner mask to home-screen icons, so the tile should not have rounded corners baked in.
-- PWA icon sizes, the `apple-touch-icon` and the launch presentation are derived from that master.
+- Done: a 1024×1024 opaque square master without baked-in corners, and the PWA icon sizes, `apple-touch-icon`, maskable icon, favicon and launch images derived from it.
+- Open: the master is raster, upscaled from the owner's image. A vector or native 1024 source from the owner would give sharper large sizes.
 
 ---
 
@@ -1579,4 +1579,5 @@ Open icon work, required before Phase 2 PWA assets:
 | Date | Change |
 |---|---|
 | 2026-12-06 | Name Vesper and icon direction approved (section 29.1). |
+| 2026-12-06 | Final icon: dark tile instead of white, master derived from the owner's image (section 29.1). |
 | 2026-12-06 | All 11 proposals in `docs/OPEN-QUESTIONS.md` accepted: HTTPS setups (2.3.1); key provider and portability (2.4, 19.3.1, 23); over-the-air installation (3.2, 9.5); resumable uploads and job notifications (3.2, 8.1, 16.2, 22); certificate revocation checks (5.2.1, 6.2, 7.3); threat model with server-held keys (7.2.1); FairPlay detection (8.2.1, 13.3); Windows signing candidates and the meaning of "verified" (9.2, 9.4); free Apple ID limits (10.2); Local Anisette routes (11.1); hooking runtime for tweaks (12.3.1, 21). Research list and roadmap updated (25, 26). |

@@ -50,8 +50,11 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext) {
   // ------------------------------------------------------------------ users
 
   app.get('/api/admin/users', async (req) => {
-    requirePerm(req, 'admin.users');
-    return db.all('SELECT u.*, r.name AS role_name FROM users u JOIN roles r ON r.id = u.role_id ORDER BY u.username').map(userView);
+    const admin = requirePerm(req, 'admin.users', 'admin.assignments');
+    const rows = db.all('SELECT u.*, r.name AS role_name FROM users u JOIN roles r ON r.id = u.role_id ORDER BY u.username');
+    if (admin.permissions.has('admin.users')) return rows.map(userView);
+    // Assignment administrators only need to pick users.
+    return rows.map((u) => ({ id: u.id, username: u.username, role: u.role_name, disabled: !!u.disabled }));
   });
 
   app.post('/api/admin/users', async (req) => {

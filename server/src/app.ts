@@ -24,8 +24,11 @@ export function webRoot(): string {
   return process.env.VESPER_WEB_DIR ? path.resolve(process.env.VESPER_WEB_DIR) : path.resolve(here, '../../web/dist');
 }
 
-/** Paths allowed while the user must change a temporary password. */
-const PASSWORD_CHANGE_ALLOWED = ['/api/auth/me', '/api/auth/password', '/api/auth/logout'];
+/**
+ * Paths allowed while the user must change a temporary password. /api/setup and /api/health are
+ * public and the app reads them on every start, including a reload on the password-change screen.
+ */
+const PASSWORD_CHANGE_ALLOWED = ['/api/auth/me', '/api/auth/password', '/api/auth/logout', '/api/setup', '/api/health'];
 
 export interface AppOptions {
   secure: boolean;
