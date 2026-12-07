@@ -373,6 +373,10 @@ export class AppleAccountService {
         }
       }
 
+      if (!input.udid && (await dev.listDevices(s, teamId)).length === 0) {
+        throw badRequest('This Apple ID has no iPhone registered yet. Enter the iPhone UDID (the Get UDID from an iPhone button finds it) so it can be registered first.');
+      }
+
       const certificateId = await this.ensureCertificate(user, s, r, !!input.revokeExisting, log);
 
       const appIds = await dev.listAppIds(s, teamId);

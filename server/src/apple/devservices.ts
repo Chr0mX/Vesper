@@ -91,7 +91,10 @@ const RESULT_MESSAGES: Record<string, Record<number, [string, string]>> = {
     9401: ['This bundle identifier is not available (registered by another team)', 'app-id'],
     9412: ['Invalid bundle identifier', 'app-id'],
   },
-  'ios/downloadTeamProvisioningProfile.action': { 8201: ['The App ID does not exist', 'app-id'] },
+  'ios/downloadTeamProvisioningProfile.action': {
+    8201: ['The App ID does not exist', 'app-id'],
+    8220: ['This Apple ID has no iPhone registered, and Apple will not make a profile without one. Add the iPhone with its UDID (Get UDID from an iPhone), then try again.', 'device'],
+  },
   'ios/deleteProvisioningProfile.action': { 35: ['Invalid provisioning profile identifier', 'profile'], 8101: ['The provisioning profile does not exist', 'profile'] },
 };
 

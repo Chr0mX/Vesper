@@ -7,6 +7,8 @@ import { UdidCapture } from '../components/UdidCapture';
 import { Button, Empty, ErrorNote, Field, LinkButton, Note, Section, useToast } from '../components/ui';
 import { IpaUploader } from './Ipas';
 
+const LAST_KEY = 'vesper.quicksign.lastDevice';
+
 /**
  * The short path for a signed-in Apple ID: choose the app, the Apple ID and the iPhone, press one button.
  * It creates the certificate, App ID and profile, signs, and opens the job page, which offers the install link.
@@ -32,11 +34,20 @@ export function QuickSign() {
   useEffect(() => {
     if (udid || !devices.data?.length || !storeKey) return;
     const saved = window.localStorage.getItem(storeKey);
+    const last = window.localStorage.getItem(LAST_KEY);
     if (saved && devices.data.some((d) => d.udid === saved)) setUdid(saved);
     else if (devices.data.length === 1) setUdid(devices.data[0].udid);
+    else if (!devices.data.length && last) setUdid(last);
   }, [devices.data, udid, storeKey]);
+  // A new Apple ID has no iPhones yet: offer the one this browser used last, which is registered when you press the button.
+  useEffect(() => {
+    if (udid || !account || !devices.data || devices.data.length) return;
+    const last = window.localStorage.getItem(LAST_KEY);
+    if (last) setUdid(last);
+  }, [account, devices.data, udid]);
   const choose = (u: string) => {
     setUdid(u);
+    if (u) window.localStorage.setItem(LAST_KEY, u);
     if (storeKey && u) window.localStorage.setItem(storeKey, u);
   };
   useEffect(() => {
@@ -141,11 +152,12 @@ export function QuickSign() {
               )}
             </Field>
           ) : (
-            <Note tone="warn">No iPhone is registered with this Apple ID yet. Add this one below.</Note>
+            <Note tone="warn">No iPhone is registered with this Apple ID yet. {udid ? 'The one below is registered when you press the button.' : 'Add yours below.'}</Note>
           )}
           {udid ? (
             <p className="faint">
               Selected UDID: <code>{udid}</code>
+              {devices.data && !devices.data.some((d) => d.udid.toLowerCase() === udid.toLowerCase()) ? ' (not registered with this Apple ID yet; it is registered when you press the button)' : ''}
             </p>
           ) : null}
           <UdidCapture
