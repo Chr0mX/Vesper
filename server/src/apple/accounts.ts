@@ -198,23 +198,37 @@ export class AppleAccountService {
     const p = this.pendingFor(user, loginId);
     const code = codeRaw.replace(/\s/g, '');
     if (!/^\d{6}$/.test(code)) throw badRequest('The verification code has six digits');
+    const t0 = Date.now();
+    const step = (what: string) => console.log(`[vesper] apple sign-in, code step: ${what} (${Date.now() - t0} ms)`);
     const a = await this.anisette(user);
+    step('anisette headers ready');
     try {
       if (p.method === 'trusted-device') await gsa.validateTrustedDeviceCode(a, p.adsid, p.idmsToken, code);
       else await gsa.verifySmsCode(a, p.adsid, p.idmsToken, p.phoneId!, code);
     } catch (e) {
+      step(`code check failed: ${(e as Error).message}`);
       throw wrapError(e);
     }
+    step('Apple accepted the code');
     this.pending.delete(loginId);
     const a2 = await this.anisette(user);
     let outcome: gsa.LoginOutcome;
     try {
       outcome = await gsa.srpLogin(p.appleId, p.password, a2);
     } catch (e) {
+      step(`second sign-in failed: ${(e as Error).message}`);
       throw wrapError(e);
     }
+    step(`second sign-in answered: ${outcome.state}`);
     if (outcome.state !== 'authenticated') throw new HttpError(502, 'Apple still asks for verification after the code was accepted. Wait a minute and sign in again.', 'apple_two_factor_loop');
-    return { state: 'authenticated' as const, account: await this.finish(user, p.appleId, p.password, p.remember, a2, outcome, ip) };
+    try {
+      const account = await this.finish(user, p.appleId, p.password, p.remember, a2, outcome, ip);
+      step('account saved');
+      return { state: 'authenticated' as const, account };
+    } catch (e) {
+      step(`developer services failed: ${(e as Error).message}`);
+      throw e;
+    }
   }
 
   private async finish(user: SessionUser, appleId: string, password: string, remember: boolean, a: AnisetteHeaders, o: Extract<gsa.LoginOutcome, { state: 'authenticated' }>, ip: string | null) {

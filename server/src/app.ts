@@ -93,6 +93,8 @@ export async function buildApp(ctx: AppContext, opts: AppOptions): Promise<Fasti
 
   app.setErrorHandler((err: unknown, req, reply) => {
     if (err instanceof HttpError) {
+      // Handled errors with a 5xx status (Apple or Anisette trouble) were invisible in the log.
+      if (err.status >= 500) console.error(`[vesper] ${req.method} ${req.url.split('?')[0]} -> ${err.status} ${err.code}: ${err.message}`);
       return reply.code(err.status).send({ error: err.message, code: err.code, details: err.details ?? null });
     }
     const e = err as { statusCode?: number; message?: string; code?: string };
