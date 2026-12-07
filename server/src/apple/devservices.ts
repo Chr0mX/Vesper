@@ -141,6 +141,9 @@ async function send(s: DevSession, action: string, params: Record<string, PlistV
   if (r.status === 401 || r.status === 403) throw new DevServicesError('Apple rejected the session; sign in to the Apple ID again', null, 'session');
   const dict = readBody(action, r);
   const code = Number(dict.resultCode ?? 0);
+  if (code === 1100 || (code !== 0 && /session has expired|please log in/i.test(String(dict.userString ?? dict.resultString ?? '')))) {
+    throw new DevServicesError('Apple says the session expired; sign in to the Apple ID again', code, 'session');
+  }
   if (code !== 0) {
     const known = RESULT_MESSAGES[action]?.[code];
     if (known) throw new DevServicesError(`${known[0]} (${code})`, code, known[1]);

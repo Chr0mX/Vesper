@@ -261,11 +261,11 @@ export class AppleAccountService {
   }
 
   /** A developer-services session for an account, renewing with a stored password when the token expired. */
-  private async session(user: SessionUser, r: Row): Promise<dev.DevSession> {
+  private async session(user: SessionUser, r: Row, force = false): Promise<dev.DevSession> {
     if (!r.secret) throw new HttpError(401, 'This Apple ID is signed out. Sign in again.', 'apple_session_expired');
     const secret = this.ctx.vault.decryptJson<AccountSecret>(r.secret, SECRET_PURPOSE);
     const a = await this.anisette(user);
-    if (secret.tokenExpiry === null || secret.tokenExpiry > Date.now() + 60_000) return { dsid: secret.dsid, authToken: secret.authToken, anisette: a };
+    if (!force && (secret.tokenExpiry === null || secret.tokenExpiry > Date.now() + 60_000)) return { dsid: secret.dsid, authToken: secret.authToken, anisette: a };
     if (!secret.password) {
       this.db.run("UPDATE apple_accounts SET status = 'expired', updated_at = ? WHERE id = ?", now(), r.id);
       throw new HttpError(401, 'The Apple session expired. Sign in again.', 'apple_session_expired');
@@ -298,7 +298,16 @@ export class AppleAccountService {
     try {
       return await fn(s, r);
     } catch (e) {
-      const err = wrapError(e);
+      let err = wrapError(e);
+      if (err.code === 'apple_session_expired') {
+        // Apple dropped the session: sign in again with the stored password (if it was kept) and retry once.
+        try {
+          console.log(`[vesper] apple account ${r.id}: session rejected by Apple, signing in again`);
+          return await fn(await this.session(user, r, true), r);
+        } catch (e2) {
+          err = wrapError(e2);
+        }
+      }
       if (err.code === 'apple_session_expired') this.db.run("UPDATE apple_accounts SET status = 'expired', updated_at = ? WHERE id = ?", now(), r.id);
       else this.db.run('UPDATE apple_accounts SET last_error = ?, updated_at = ? WHERE id = ?', err.message, now(), r.id);
       throw err;

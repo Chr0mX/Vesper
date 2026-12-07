@@ -484,6 +484,11 @@ export class AnisetteService {
   async getHeaders(userId: number): Promise<AnisetteHeaders> {
     const errors: string[] = [];
     const servers = this.candidates();
+    // An identity belongs to the server that provisioned it. Switching servers provisions it again,
+    // which Apple sees as a new device and answers with "session expired", so that server goes first.
+    const home = this.loadIdentity(userId).identity.provisionedWith;
+    const at = home ? servers.findIndex((s) => s.url === home) : -1;
+    if (at > 0) servers.unshift(...servers.splice(at, 1));
     for (const [i, s] of servers.entries()) {
       try {
         const h = await this.headersFrom(s.url, userId);
