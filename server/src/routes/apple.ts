@@ -31,12 +31,20 @@ export function registerAppleRoutes(app: FastifyInstance, ctx: AppContext) {
   app.post('/api/apple/accounts/:id/sign-out', async (req) => {
     const { user, id } = acct(req);
     apple.signOut(user, id);
+    if (bool(body(req).forgetDevice, false)) {
+      ctx.anisette.resetIdentity(user.id);
+      audit(ctx.db, actorOf(req), 'anisette.identity_reset', { type: 'user', id: user.id });
+    }
     return { ok: true };
   });
 
   app.delete('/api/apple/accounts/:id', async (req) => {
     const { user, id } = acct(req);
     apple.remove(user, id);
+    if (query(req).forgetDevice === '1') {
+      ctx.anisette.resetIdentity(user.id);
+      audit(ctx.db, actorOf(req), 'anisette.identity_reset', { type: 'user', id: user.id });
+    }
     return { ok: true };
   });
 

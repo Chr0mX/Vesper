@@ -332,6 +332,7 @@ export function AppleAccountPage() {
   const appleCerts = useApi<AppleCertificate[]>(active && account?.teamId ? `/api/apple/accounts/${id}/certificates` : null);
   const [deviceName, setDeviceName] = useState('');
   const [udid, setUdid] = useState('');
+  const [forgetDevice, setForgetDevice] = useState(false);
   const act = useAction();
   const confirm = useConfirm();
   const toast = useToast();
@@ -383,11 +384,17 @@ export function AppleAccountPage() {
                     ['Added', dateTime(account.createdAt)],
                   ]}
                 />
+                <Check
+                  checked={forgetDevice}
+                  onChange={setForgetDevice}
+                  label="Also forget this server's device identity"
+                  help="Apple remembers this server as a trusted device, so signing in again may skip the verification code. Turning this on makes Apple ask for a code next time. It applies to all your Apple IDs on this server."
+                />
                 <div className="actions">
                   <Button
                     onClick={async () => {
                       try {
-                        await post(`/api/apple/accounts/${account.id}/sign-out`);
+                        await post(`/api/apple/accounts/${account.id}/sign-out`, { forgetDevice });
                         toast('Signed out');
                         accounts.reload();
                       } catch (e) {
@@ -403,7 +410,7 @@ export function AppleAccountPage() {
                     onClick={async () => {
                       if (!(await confirm({ title: `Remove ${account.appleId}?`, body: 'The session and any remembered password are deleted from the server. Certificates and profiles it created stay.', confirm: 'Remove', danger: true }))) return;
                       try {
-                        await del(`/api/apple/accounts/${account.id}`);
+                        await del(`/api/apple/accounts/${account.id}${forgetDevice ? '?forgetDevice=1' : ''}`);
                         navigate('/apple', { replace: true });
                       } catch (e) {
                         toast(errorMessage(e), 'danger');
