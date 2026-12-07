@@ -134,7 +134,7 @@ export function QuickSign() {
                   </option>
                   {devices.data!.map((d) => (
                     <option key={d.id} value={d.udid}>
-                      {d.name}
+                      {d.name} — {d.udid.slice(0, 8)}…{d.udid.slice(-4)}
                     </option>
                   ))}
                 </select>
@@ -143,6 +143,11 @@ export function QuickSign() {
           ) : (
             <Note tone="warn">No iPhone is registered with this Apple ID yet. Add this one below.</Note>
           )}
+          {udid ? (
+            <p className="faint">
+              Selected UDID: <code>{udid}</code>
+            </p>
+          ) : null}
           <UdidCapture
             onReceived={(u) => {
               choose(u);
