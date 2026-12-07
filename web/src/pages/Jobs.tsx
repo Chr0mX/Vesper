@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { del, errorMessage, post, qs } from '../lib/api';
 import { bytes, dateTime, duration, relative, shortHash, time } from '../lib/format';
 import { useAction, useApi, useDocumentTitle } from '../lib/hooks';
@@ -140,6 +140,13 @@ function InstallPanel({ job }: { job: JobDetail }) {
   const act = useAction();
   const [link, setLink] = useState<{ itmsUrl: string; manifestUrl: string; expiresAt: number } | null>(null);
   const profile = useApi<Profile>(`/api/profiles/${job.profileId}`);
+  // A finished job gets its install link right away; the link is private to the job's owner and expires.
+  const [autoTried, setAutoTried] = useState(false);
+  useEffect(() => {
+    if (autoTried || link || job.status !== 'completed') return;
+    setAutoTried(true);
+    void act.run(async () => setLink(await post(`/api/jobs/${job.id}/install`)));
+  }, [job.status, job.id, link, autoTried]);
   return (
     <Section id="install" title="Install on a device" hint="Open this page on the iPhone or iPad, in Safari or the home-screen app.">
       <div className="panel panel-body">

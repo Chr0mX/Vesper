@@ -200,6 +200,10 @@ Remove the task (the data stays):
 powershell -ExecutionPolicy Bypass -File scripts\windows\unregister-task.ps1
 ```
 
+## Quick sign
+
+The Sign page starts with **Quick sign** for people with an Apple ID: choose the app (or upload one), the Apple ID and the iPhone, then press **Sign and get install link**. Vesper creates the certificate, App ID and profile, signs the app and opens the job page, where the install link is made automatically. The options for your own certificate, tweaks and customisation are below it under Advanced.
+
 ## Finding a device's UDID
 
 In **Apple account → Devices**, press **Get UDID from an iPhone**. Vesper creates a one-time link (valid 15 minutes, works once). Open it in Safari on the iPhone and install the profile in Settings. The iPhone sends its UDID, model and iOS version to Vesper, the field fills in by itself, and the profile can be removed afterwards. The link must be reachable over HTTPS from the phone (the public address, or a trusted local CA). The signature on the device's answer is not verified; the one-time token is what authorises it.

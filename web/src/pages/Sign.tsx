@@ -27,6 +27,7 @@ import {
   useToast,
 } from '../components/ui';
 import { IpaUploader } from './Ipas';
+import { QuickSign } from './QuickSign';
 import { certStatus, profileStatus } from './Credentials';
 
 const BUNDLE_ID_PATTERN = '[A-Za-z0-9\\-]+(\\.[A-Za-z0-9\\-]+)+';
@@ -311,6 +312,10 @@ export function SignPage() {
   return (
     <>
       <PageHeader title="Sign an app" subtitle="Choose the app, the signing identity and any changes. Signing continues on the server if you close the app." />
+
+      <QuickSign />
+
+      <h2 className="faint" style={{ margin: 'var(--s-4) 0 0' }}>Advanced: your own certificate, tweaks and options</h2>
 
       <Section title="1. App" hint="Select several IPAs to sign them as a batch with the same settings.">
         {can('ipa.upload') ? (
