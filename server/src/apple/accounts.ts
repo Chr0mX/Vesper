@@ -359,7 +359,7 @@ export class AppleAccountService {
    * Creates (or reuses) what signing one app needs: a development certificate whose private key this
    * server holds, an explicit App ID, the device registration and the team provisioning profile.
    */
-  provision(user: SessionUser, id: number, input: { bundleId: string; appName: string; udid?: string; deviceName?: string; revokeExisting?: boolean }) {
+  provision(user: SessionUser, id: number, input: { bundleId: string; appName: string; udid?: string; deviceName?: string; revokeExisting?: boolean; extensionIds?: string[] }) {
     if (!/^[A-Za-z0-9.-]{1,155}$/.test(input.bundleId) || input.bundleId.includes('*')) throw badRequest('Enter an explicit bundle identifier (letters, digits, dots and hyphens)');
     if (input.udid && !UDID_RE.test(input.udid)) throw badRequest('The UDID has an invalid format');
     return this.call(user, id, async (s, r) => {
@@ -395,19 +395,54 @@ export class AppleAccountService {
           }
         }
       }
+      const importFor = (name: string, data: Buffer): number => {
+        try {
+          return this.ctx.credentials.importProfile(user, { scope: 'personal', name: `${name} (Apple ID)`, data, viaAppleId: true }).profile.id;
+        } catch (e) {
+          if (e instanceof HttpError && e.status === 409) return (e.details as { existingId: number }).existingId;
+          throw e;
+        }
+      };
       const prof = await dev.downloadTeamProfile(s, teamId, appId.id);
-      let profileId: number;
-      try {
-        profileId = this.ctx.credentials.importProfile(user, { scope: 'personal', name: `${input.appName} (Apple ID)`, data: prof.data, viaAppleId: true }).profile.id;
-      } catch (e) {
-        if (e instanceof HttpError && e.status === 409) profileId = (e.details as { existingId: number }).existingId;
-        else throw e;
+      const profileId = importFor(input.appName, prof.data);
+
+      // Each app extension needs an App ID and a profile of its own (this is what SideStore does). The extension's
+      // final ID is the app's final ID plus whatever followed the original ID, which is what renaming does too.
+      const extensionProfileIds: number[] = [];
+      const skippedExtensions: string[] = [];
+      let limitHit = false;
+      for (const ext of input.extensionIds ?? []) {
+        const finalId = ext === input.bundleId || ext.startsWith(`${input.bundleId}.`) ? bundleId + ext.slice(input.bundleId.length) : null;
+        if (!finalId || finalId === bundleId) {
+          skippedExtensions.push(ext);
+          continue;
+        }
+        if (limitHit) {
+          skippedExtensions.push(ext);
+          continue;
+        }
+        try {
+          let extApp = appIds.find((x) => x.bundleId === finalId);
+          if (!extApp) {
+            extApp = await dev.addAppId(s, teamId, `${input.appName} ${finalId.slice(bundleId.length + 1)}`, finalId);
+            log.push(`Created App ID ${finalId}`);
+          }
+          const extProf = await dev.downloadTeamProfile(s, teamId, extApp.id);
+          extensionProfileIds.push(importFor(finalId.slice(bundleId.length + 1) || 'Extension', extProf.data));
+        } catch (e) {
+          if (!(e instanceof dev.DevServicesError)) throw e;
+          if (e.kind === 'limit') limitHit = true;
+          log.push(`Extension ${finalId} was left out: ${e.message}`);
+          skippedExtensions.push(ext);
+        }
       }
       const parsed = parseProfile(prof.data);
       audit(this.db, { id: user.id, username: user.username }, 'apple.provisioned', { type: 'apple_account', id }, { bundleId, certificateId, profileId });
       return {
         certificateId,
         profileId,
+        extensionProfileIds,
+        skippedExtensions,
         bundleId,
         teamId,
         profileExpires: parsed.expires?.getTime() ?? null,

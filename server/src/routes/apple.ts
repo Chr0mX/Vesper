@@ -93,6 +93,7 @@ export function registerAppleRoutes(app: FastifyInstance, ctx: AppContext) {
       udid: b.udid ? str(b.udid, 'UDID', { max: 40 }) : undefined,
       deviceName: b.deviceName ? str(b.deviceName, 'Device name', { max: 50 }) : undefined,
       revokeExisting: bool(b.revokeExisting, false),
+      extensionIds: b.ipaId ? ctx.ipas.get(user, int(b.ipaId, 'ipaId', { min: 1 })).inspection.extensions.map((e) => e.bundleId).slice(0, 20) : undefined,
     });
   });
 

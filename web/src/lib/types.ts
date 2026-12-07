@@ -409,6 +409,8 @@ export type AppleLoginResult =
 export interface ProvisionResult {
   certificateId: number;
   profileId: number;
+  extensionProfileIds: number[];
+  skippedExtensions: string[];
   bundleId: string;
   teamId: string;
   profileExpires: number | null;

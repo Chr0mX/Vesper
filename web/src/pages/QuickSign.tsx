@@ -54,13 +54,14 @@ export function QuickSign() {
         bundleId: ipa.bundleId,
         appName: ipa.appName || ipa.label,
         udid: udid || undefined,
+        ipaId: ipa.id,
       });
       setStep('Starting the signing job…');
       const changed = r.bundleId !== ipa.bundleId;
       const out = await post<{ jobIds: number[] }>('/api/jobs', {
         ipaIds: [ipa.id],
         certificateId: r.certificateId,
-        profileIds: [r.profileId],
+        profileIds: [r.profileId, ...r.extensionProfileIds],
         options: {
           dropUncoveredExtensions: true,
           ...(udid ? { deviceUdid: udid } : {}),

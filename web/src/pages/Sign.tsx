@@ -85,7 +85,7 @@ function ProvisionPanel({ ipa, onProvisioned }: { ipa: Ipa | null; onProvisioned
               e.preventDefault();
               if (!accountId) return;
               void act.run(async () => {
-                const r = await post<ProvisionResult>(`/api/apple/accounts/${accountId}/provision`, { bundleId: bundleId.trim(), appName: appName.trim(), udid: udid.trim() || undefined, revokeExisting: revoke });
+                const r = await post<ProvisionResult>(`/api/apple/accounts/${accountId}/provision`, { bundleId: bundleId.trim(), appName: appName.trim(), udid: udid.trim() || undefined, revokeExisting: revoke, ipaId: ipa?.id });
                 setResult(r);
                 setBundleId(r.bundleId);
                 onProvisioned(r);
@@ -385,6 +385,7 @@ export function SignPage() {
                 profiles.reload();
                 setCertId(r.certificateId);
                 setProfileId(r.profileId);
+                setExtraProfiles(r.extensionProfileIds);
                 setCustom((c) => (single && r.bundleId !== single.bundleId ? { ...c, bundleId: r.bundleId } : c));
                 setIdentity('files');
               }}
