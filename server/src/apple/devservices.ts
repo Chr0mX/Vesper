@@ -293,6 +293,35 @@ export async function listAppIds(s: DevSession, teamId: string): Promise<AppId[]
   return (Array.isArray(d.appIds) ? d.appIds : []).filter(isDict).map(parseAppId);
 }
 
+export interface AppGroup {
+  id: string;
+  name: string;
+  identifier: string;
+}
+
+function parseAppGroup(x: PlistDict): AppGroup {
+  // Apple's own key for the group's ID is "applicationGroup" (the same keys SideStore's build contains).
+  return { id: str(x.applicationGroup) ?? '', name: str(x.name) ?? '', identifier: str(x.identifier) ?? '' };
+}
+
+export async function listAppGroups(s: DevSession, teamId: string): Promise<AppGroup[]> {
+  const d = await send(s, 'ios/listApplicationGroups.action', {}, teamId);
+  return (Array.isArray(d.applicationGroupList) ? d.applicationGroupList : []).filter(isDict).map(parseAppGroup).filter((g) => g.id && g.identifier);
+}
+
+export async function addAppGroup(s: DevSession, teamId: string, name: string, identifier: string): Promise<AppGroup> {
+  const clean = name.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9 ]/g, '').trim() || 'Group';
+  const d = await send(s, 'ios/addApplicationGroup.action', { identifier, name: clean }, teamId);
+  if (!isDict(d.applicationGroup)) throw new DevServicesError('Apple returned no App Group', null, 'bad-response');
+  const g = parseAppGroup(d.applicationGroup);
+  if (!g.id) throw new DevServicesError('Apple returned an App Group without an ID', null, 'bad-response');
+  return g;
+}
+
+export async function assignAppGroups(s: DevSession, teamId: string, appIdId: string, groupIds: string[]): Promise<void> {
+  await send(s, 'ios/assignApplicationGroupToAppId.action', { appIdId, applicationGroups: groupIds }, teamId);
+}
+
 export async function addAppId(s: DevSession, teamId: string, name: string, bundleId: string): Promise<AppId> {
   // Same sanitising as AltSign: diacritics folded, only letters, digits and spaces kept.
   const clean = name.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9 ]/g, '').trim() || 'App';

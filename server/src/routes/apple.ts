@@ -98,7 +98,14 @@ export function registerAppleRoutes(app: FastifyInstance, ctx: AppContext) {
       udid: b.udid ? str(b.udid, 'UDID', { max: 40 }) : undefined,
       deviceName: b.deviceName ? str(b.deviceName, 'Device name', { max: 50 }) : undefined,
       revokeExisting: bool(b.revokeExisting, false),
-      extensionIds: b.ipaId ? ctx.ipas.get(user, int(b.ipaId, 'ipaId', { min: 1 })).inspection.extensions.map((e) => e.bundleId).slice(0, 20) : undefined,
+      ...(b.ipaId
+        ? (() => {
+            const insp = ctx.ipas.get(user, int(b.ipaId, 'ipaId', { min: 1 })).inspection;
+            const ent = insp.mainSignature.entitlements as Record<string, unknown> | null;
+            const groups = ent && Array.isArray(ent['com.apple.security.application-groups']) ? (ent['com.apple.security.application-groups'] as unknown[]).filter((g): g is string => typeof g === 'string') : [];
+            return { extensionIds: insp.extensions.map((e) => e.bundleId).slice(0, 20), appGroups: groups };
+          })()
+        : {}),
     });
   });
 

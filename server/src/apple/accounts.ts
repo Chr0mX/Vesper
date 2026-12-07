@@ -369,7 +369,7 @@ export class AppleAccountService {
    * Creates (or reuses) what signing one app needs: a development certificate whose private key this
    * server holds, an explicit App ID, the device registration and the team provisioning profile.
    */
-  provision(user: SessionUser, id: number, input: { bundleId: string; appName: string; udid?: string; deviceName?: string; revokeExisting?: boolean; extensionIds?: string[] }) {
+  provision(user: SessionUser, id: number, input: { bundleId: string; appName: string; udid?: string; deviceName?: string; revokeExisting?: boolean; extensionIds?: string[]; appGroups?: string[] }) {
     if (!/^[A-Za-z0-9.-]{1,155}$/.test(input.bundleId) || input.bundleId.includes('*')) throw badRequest('Enter an explicit bundle identifier (letters, digits, dots and hyphens)');
     if (input.udid && !UDID_RE.test(input.udid)) throw badRequest('The UDID has an invalid format');
     return this.call(user, id, async (s, r) => {
@@ -417,6 +417,40 @@ export class AppleAccountService {
           throw e;
         }
       };
+      // App Groups: the same IDs the app asks for, with the team ID added so they are the team's own. Assigned before
+      // the profile is downloaded, because the profile only lists the groups assigned at that moment.
+      let groupIds: string[] = [];
+      const wanted = (input.appGroups ?? []).filter((g) => /^group\.[A-Za-z0-9.-]{1,120}$/.test(g)).slice(0, 10);
+      if (wanted.length) {
+        try {
+          const existing = await dev.listAppGroups(s, teamId);
+          for (const orig of wanted) {
+            const identifier = `${orig}.${teamId.toLowerCase()}`;
+            let g = existing.find((x) => x.identifier === identifier);
+            if (!g) {
+              g = await dev.addAppGroup(s, teamId, `${input.appName} ${orig.slice(6)}`.slice(0, 60), identifier);
+              existing.push(g);
+              log.push(`Created App Group ${identifier}`);
+            }
+            groupIds.push(g.id);
+          }
+        } catch (e) {
+          if (!(e instanceof dev.DevServicesError)) throw e;
+          groupIds = [];
+          log.push(`App Groups were skipped: ${e.message}`);
+        }
+      }
+      const assignGroups = async (appIdId: string, name: string) => {
+        if (!groupIds.length) return;
+        try {
+          await dev.assignAppGroups(s, teamId, appIdId, groupIds);
+          log.push(`Assigned ${groupIds.length} App Group${groupIds.length === 1 ? '' : 's'} to ${name}`);
+        } catch (e) {
+          if (!(e instanceof dev.DevServicesError)) throw e;
+          log.push(`App Groups for ${name} were skipped: ${e.message}`);
+        }
+      };
+      await assignGroups(appId.id, bundleId);
       const prof = await dev.downloadTeamProfile(s, teamId, appId.id);
       const profileId = importFor(input.appName, prof.data);
 
@@ -441,6 +475,7 @@ export class AppleAccountService {
             extApp = await dev.addAppId(s, teamId, `${input.appName} ${finalId.slice(bundleId.length + 1)}`, finalId);
             log.push(`Created App ID ${finalId}`);
           }
+          await assignGroups(extApp.id, finalId);
           const extProf = await dev.downloadTeamProfile(s, teamId, extApp.id);
           extensionProfileIds.push(importFor(finalId.slice(bundleId.length + 1) || 'Extension', extProf.data));
         } catch (e) {
