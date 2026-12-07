@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { post } from '../lib/api';
 import { useAction, useApi } from '../lib/hooks';
 import { navigate } from '../lib/router';
 import type { AppleAccount, AppleDevice, Ipa, ProvisionResult } from '../lib/types';
+import { useHiddenDevices } from '../lib/hiddenDevices';
 import { UdidCapture } from '../components/UdidCapture';
-import { Button, Empty, ErrorNote, Field, LinkButton, Note, Section, useToast } from '../components/ui';
+import { Button, Check, Details, Empty, ErrorNote, Field, LinkButton, Note, Section, useToast } from '../components/ui';
 import { IpaUploader } from './Ipas';
 
 const LAST_KEY = 'vesper.quicksign.lastDevice';
@@ -20,7 +21,10 @@ export function QuickSign() {
   const [accountId, setAccountId] = useState<number | null>(null);
   const usable = accounts.data?.filter((a) => a.status === 'active' && a.teamId) ?? [];
   const account = usable.find((a) => a.id === accountId);
-  const devices = useApi<AppleDevice[]>(account ? `/api/apple/accounts/${account.id}/devices` : null);
+  const allDevices = useApi<AppleDevice[]>(account ? `/api/apple/accounts/${account.id}/devices` : null);
+  const hiddenStore = useHiddenDevices();
+  const visible = useMemo(() => allDevices.data?.filter((d) => !hiddenStore.isHidden(d.udid)), [allDevices.data, hiddenStore.isHidden]);
+  const devices = { ...allDevices, data: visible };
   const [udid, setUdid] = useState('');
   const [step, setStep] = useState('');
   const run = useAction();
@@ -34,7 +38,8 @@ export function QuickSign() {
   useEffect(() => {
     if (udid || !devices.data?.length || !storeKey) return;
     const saved = window.localStorage.getItem(storeKey);
-    const last = window.localStorage.getItem(LAST_KEY);
+    const lastRaw = window.localStorage.getItem(LAST_KEY);
+    const last = lastRaw && !hiddenStore.isHidden(lastRaw) ? lastRaw : null;
     if (saved && devices.data.some((d) => d.udid === saved)) setUdid(saved);
     else if (devices.data.length === 1) setUdid(devices.data[0].udid);
     else if (!devices.data.length && last) setUdid(last);
@@ -43,7 +48,7 @@ export function QuickSign() {
   useEffect(() => {
     if (udid || !account || !devices.data || devices.data.length) return;
     const last = window.localStorage.getItem(LAST_KEY);
-    if (last) setUdid(last);
+    if (last && !hiddenStore.isHidden(last)) setUdid(last);
   }, [account, devices.data, udid]);
   const choose = (u: string) => {
     setUdid(u);
@@ -159,6 +164,17 @@ export function QuickSign() {
               Selected UDID: <code>{udid}</code>
               {devices.data && !devices.data.some((d) => d.udid.toLowerCase() === udid.toLowerCase()) ? ' (not registered with this Apple ID yet; it is registered when you press the button)' : ''}
             </p>
+          ) : null}
+          {allDevices.data?.length ? (
+            <Details summary="Hide iPhones I no longer use">
+              <p className="faint">Hidden iPhones are left out of the list above. This only changes what Vesper shows on this device: the iPhone stays registered with your Apple ID, because Apple does not offer a way to remove it from here.</p>
+              {allDevices.data.map((d) => (
+                <Check key={d.id} checked={hiddenStore.isHidden(d.udid)} onChange={() => {
+                  hiddenStore.toggle(d.udid);
+                  if (udid.toLowerCase() === d.udid.toLowerCase()) setUdid('');
+                }} label={`Hide ${d.name} (${d.udid.slice(0, 8)}…${d.udid.slice(-4)})`} />
+              ))}
+            </Details>
           ) : null}
           <UdidCapture
             onReceived={(u) => {
