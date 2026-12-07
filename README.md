@@ -56,7 +56,7 @@ Options:
 | Command | Meaning |
 |---|---|
 | `start.bat -Port 2000` | Use another port and save it. The default is **1738**. |
-| `start.bat -Install` | Rebuild, for example after `git pull`. |
+| `start.bat -Install` | Force a rebuild. After `git pull`, `start.bat` rebuilds by itself. |
 | `start.bat -NoBrowser` | Start without opening the browser. |
 
 Do not run `git clean -x` in the repository folder: it deletes ignored files, which includes the `data` folder.
@@ -202,15 +202,11 @@ powershell -ExecutionPolicy Bypass -File scripts\windows\unregister-task.ps1
 
 ## Updating
 
-```powershell
-cd C:\Vesper
-```
+Double-click **`update.bat`**. It stops Vesper if it is running, runs `git pull`, rebuilds, keeps the data and configuration, and starts Vesper again. It stops without changing anything when the folder has local changes.
 
-```powershell
-git pull
-```
+If you update by hand with `git pull`, run `start.bat` afterwards: it notices that the code is newer than the last build and rebuilds first. A running Vesper has to be closed before that, because a program that is already running keeps its old code in memory.
 
-Then run `start.bat -Install`. It stops the task if it is running, rebuilds, keeps the data and configuration, and starts Vesper again.
+A normal `git pull` can fail with "Not possible to fast-forward" only when the branch history was rewritten on GitHub, which happened once during development. Then run `git fetch origin` and `git reset --hard origin/feature/platform-v1`; this discards local commits in the folder but never the `data` folder.
 
 ## Backups and recovery
 

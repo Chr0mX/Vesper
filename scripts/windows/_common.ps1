@@ -17,6 +17,8 @@ $script:DefaultPort = 1738
 $script:DataDir     = Join-Path $script:RepoRoot 'data'
 $script:EnvFile     = Join-Path $script:DataDir 'vesper.env'
 $script:ConfigFile  = Join-Path $script:DataDir 'vesper.config.json'
+# The commit the current build was made from; start.bat rebuilds when the checked-out code differs.
+$script:BuildStamp  = Join-Path $script:DataDir 'built-commit.txt'
 # Where versions before the move to the repository folder kept their data.
 $script:OldDataDir  = Join-Path $env:ProgramData 'Vesper'
 
@@ -86,6 +88,29 @@ function Invoke-Native([string]$Exe, [string[]]$Arguments, [string]$What) {
 function Invoke-VesperCli([string[]]$Arguments, [string]$What) {
     $env:VESPER_DATA_DIR = $script:DataDir
     Invoke-Native (Get-NodeExe) (@('--disable-warning=ExperimentalWarning', $script:CliEntry) + $Arguments) $What
+}
+
+# The commit that is checked out, or $null when this folder is not a git checkout or git is missing.
+function Get-RepoCommit {
+    if (-not (Test-Path -LiteralPath (Join-Path $script:RepoRoot '.git'))) { return $null }
+    $git = Get-Command git.exe -ErrorAction SilentlyContinue
+    if (-not $git) { return $null }
+    $out = & $git.Source -C $script:RepoRoot rev-parse HEAD 2>$null
+    if ($LASTEXITCODE -ne 0 -or -not $out) { return $null }
+    return ([string]$out).Trim()
+}
+
+# $true when the build matches the checked-out code, or when that cannot be told (no git).
+function Test-BuildCurrent {
+    $head = Get-RepoCommit
+    if (-not $head) { return $true }
+    if (-not (Test-Path -LiteralPath $script:BuildStamp)) { return $false }
+    return ((Get-Content -LiteralPath $script:BuildStamp -Raw).Trim() -eq $head)
+}
+
+function Save-BuildStamp {
+    $head = Get-RepoCommit
+    if ($head) { [IO.File]::WriteAllText($script:BuildStamp, "$head`n", (New-Object System.Text.UTF8Encoding($false))) }
 }
 
 function Get-VesperTask {

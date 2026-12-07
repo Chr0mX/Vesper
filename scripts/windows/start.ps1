@@ -3,7 +3,7 @@
     Starts Vesper and opens it in the browser. Used by start.bat in the repository root.
 
 .DESCRIPTION
-    - Not installed yet (or -Install): asks for administrator rights once and runs install.ps1
+    - Not installed yet, -Install, or the checked-out code differs from the last build (after git pull): asks for administrator rights once and runs install.ps1
       with -OpenFirewall in a separate window, then continues.
     - -Port <n>: changes the port (default 1738) before starting. The port can also be changed
       while Vesper runs, under System settings > Port.
@@ -94,7 +94,9 @@ if ($old.Count -gt 0) {
     foreach ($item in $old) { Write-Warning "  $($item.Detail)" }
 }
 
-if ($Install -or -not (Test-Installed)) {
+$stale = (Test-Installed) -and -not (Test-BuildCurrent)
+if ($stale -and -not $Install) { Write-Host 'The code changed since the last build (for example after git pull).' }
+if ($Install -or $stale -or -not (Test-Installed)) {
     Write-Host 'Vesper needs to be installed or rebuilt. Windows asks for administrator rights;'
     Write-Host 'the installation runs in a separate window and takes a few minutes.'
     if (Test-Admin) {

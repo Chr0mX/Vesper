@@ -57,6 +57,7 @@ if (-not $SkipBuild) {
 Assert-Built
 
 Set-DataDirAccess
+if (-not $SkipBuild) { Save-BuildStamp }
 
 # Earlier versions pointed every process at C:\ProgramData\Vesper through this machine variable.
 # Node gives an existing variable priority over the env file, so it has to go.
