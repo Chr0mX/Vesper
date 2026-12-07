@@ -52,7 +52,6 @@ export function JobsPage({ admin }: { admin?: boolean }) {
       <PageHeader
         title={admin ? 'All signing jobs' : 'Signing history'}
         subtitle={admin ? 'Every user’s jobs. Open one to cancel, retry or inspect it.' : batch ? 'Jobs from one batch.' : 'Jobs keep running on the server when the app is closed.'}
-        actions={!admin ? <LinkButton to="/sign" variant="primary" icon="sign">Sign an app</LinkButton> : null}
       />
       <div className="toolbar">
         <Segmented label="Filter jobs by status" value={filter} onChange={setFilter} options={FILTERS} />

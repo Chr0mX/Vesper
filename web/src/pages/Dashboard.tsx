@@ -152,7 +152,7 @@ export function DashboardPage() {
                   ))}
                 </ul>
               ) : (
-                <Empty title="No signing jobs yet" action={can('sign.personal', 'sign.assigned') ? <LinkButton to="/sign" variant="primary">Sign an app</LinkButton> : null}>
+                <Empty title="No signing jobs yet">
                   Upload an IPA and choose a certificate and profile to sign it.
                 </Empty>
               )}
