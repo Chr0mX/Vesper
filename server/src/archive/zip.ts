@@ -46,6 +46,58 @@ function openZip(file: string): Promise<yauzl.ZipFile> {
   );
 }
 
+/** Reads small files (certificate bundles, not IPAs) directly from a Buffer, never touching disk. */
+export async function readZipBufferEntries(data: Buffer, opts: { maxEntries: number; maxFileBytes: number }): Promise<{ name: string; data: Buffer }[]> {
+  const zf = await new Promise<yauzl.ZipFile>((resolve, reject) =>
+    yauzl.fromBuffer(data, { lazyEntries: true, decodeStrings: true, validateEntrySizes: true, strictFileNames: false }, (err, z) => (err ? reject(new ArchiveError(`Not a valid ZIP archive: ${err.message}`)) : resolve(z))),
+  );
+  if (zf.entryCount > opts.maxEntries) {
+    zf.close();
+    throw new ArchiveError(`The archive has ${zf.entryCount} entries; the limit is ${opts.maxEntries}`);
+  }
+  const out: { name: string; data: Buffer }[] = [];
+  await new Promise<void>((resolve, reject) => {
+    const fail = (e: unknown) => {
+      zf.close();
+      reject(e instanceof Error ? e : new ArchiveError(String(e)));
+    };
+    zf.on('error', fail);
+    zf.on('end', () => resolve());
+    zf.on('entry', (e: yauzl.Entry) => {
+      const mode = (e.externalFileAttributes >>> 16) & 0xffff;
+      const isDir = e.fileName.endsWith('/') || (mode & S_IFMT) === S_IFDIR;
+      const isSymlink = (mode & S_IFMT) === S_IFLNK;
+      let name: string;
+      try {
+        name = safeRelativePath(e.fileName);
+      } catch (err) {
+        return fail(err);
+      }
+      if (isDir || isSymlink || !name || e.uncompressedSize > opts.maxFileBytes) return zf.readEntry();
+      zf.openReadStream(e, (err, stream) => {
+        if (err) return fail(err);
+        const chunks: Buffer[] = [];
+        let total = 0;
+        stream.on('data', (c: Buffer) => {
+          total += c.length;
+          if (total > opts.maxFileBytes) {
+            stream.destroy();
+            return fail(new ArchiveError(`${name} exceeds ${opts.maxFileBytes} bytes`));
+          }
+          chunks.push(c);
+        });
+        stream.on('end', () => {
+          out.push({ name, data: Buffer.concat(chunks) });
+          zf.readEntry();
+        });
+        stream.on('error', fail);
+      });
+    });
+    zf.readEntry();
+  });
+  return out;
+}
+
 export interface ZipListing {
   name: string;
   size: number;

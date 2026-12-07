@@ -14,6 +14,7 @@ export const UPLOAD_KINDS = {
   p12: { exts: ['.p12', '.pfx'], maxMB: 1 },
   profile: { exts: ['.mobileprovision'], maxMB: 2 },
   icon: { exts: ['.png'], maxMB: 10 },
+  credbundle: { exts: ['.zip'], maxMB: 20 },
 } as const;
 export type UploadKind = keyof typeof UPLOAD_KINDS;
 

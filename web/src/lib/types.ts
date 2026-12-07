@@ -51,7 +51,7 @@ export interface SetupState {
   tls: TlsStatus;
 }
 
-export type UploadKind = 'ipa' | 'deb' | 'dylib' | 'runtime' | 'p12' | 'profile' | 'icon';
+export type UploadKind = 'ipa' | 'deb' | 'dylib' | 'runtime' | 'p12' | 'profile' | 'icon' | 'credbundle';
 
 export interface UploadView {
   id: string;

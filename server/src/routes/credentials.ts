@@ -4,6 +4,7 @@ import { hasPerm, requirePerm, requireUser } from '../auth.js';
 import { audit } from '../audit.js';
 import { badRequest, forbidden, HttpError, idParam, int, str } from '../http/errors.js';
 import { fetchRepoFile, listCertificateFiles, MAX_P12_BYTES, MAX_PROFILE_BYTES, parseGithubUrl } from '../services/github.js';
+import { readZipBufferEntries } from '../archive/zip.js';
 import { logger } from '../diag.js';
 
 const glog = logger('github');
@@ -70,6 +71,60 @@ export function registerCredentialRoutes(app: FastifyInstance, ctx: AppContext) 
       } catch (e) {
         if (!(e instanceof HttpError && (e.status === 409 || e.status === 400))) throw e;
         out.profiles.push({ path, profile: null, note: e.message });
+      }
+    }
+    return out;
+  });
+
+  // ------------------------------------------------- import a .zip bundle (p12 + profile + a password file)
+
+  app.post('/api/credentials/bundle/import', async (req) => {
+    const user = requireUser(req);
+    const b = body(req);
+    const scope = scopeOf(b.scope);
+    if (scope === 'shared' ? !hasPerm(user, 'admin.credentials') : !hasPerm(user, 'credentials.personal')) throw forbidden();
+    const file = ctx.uploads.takeBuffer(user, str(b.uploadId, 'uploadId', { max: 64 }), ['credbundle']);
+    let entries: { name: string; data: Buffer }[];
+    try {
+      entries = await readZipBufferEntries(file.data, { maxEntries: 200, maxFileBytes: MAX_P12_BYTES });
+    } catch (e) {
+      throw badRequest(`Not a readable ZIP file: ${(e as Error).message}`);
+    } finally {
+      file.data.fill(0);
+    }
+    const p12s = entries.filter((e) => /\.(p12|pfx)$/i.test(e.name));
+    const profiles = entries.filter((e) => /\.mobileprovision$/i.test(e.name));
+    // A password file, if one is present: common names used by the people who share these bundles.
+    const passFile = entries.find((e) => /(^|\/)(password|pass|pw)\.(txt|md)$/i.test(e.name) && e.data.length < 4096);
+    const bundledPassword = passFile ? passFile.data.toString('utf8').split(/\r?\n/)[0].trim() : null;
+    if (p12s.length > 1) throw badRequest(`The archive has ${p12s.length} certificate files; it must contain at most one`);
+    if (!p12s.length && !profiles.length) throw badRequest('The archive has no .p12/.pfx certificate and no .mobileprovision profile');
+    glog.info('importing a bundle archive', { filename: file.filename, entries: entries.length, certificate: p12s.length, profiles: profiles.length, passwordFileFound: !!passFile, scope });
+
+    const out: { certificate: unknown; certificateNote: string | null; profiles: { path: string; profile: unknown; note: string | null }[] } = { certificate: null, certificateNote: null, profiles: [] };
+    if (p12s.length) {
+      const f = p12s[0];
+      const password = typeof b.password === 'string' && b.password ? b.password : bundledPassword ?? '';
+      try {
+        const res = await cred.importCertificate(user, { scope, name: str(b.name, 'Name', { optional: true, max: 120 }) || f.name.replace(/\.(p12|pfx)$/i, ''), p12: f.data, password });
+        out.certificate = res;
+        audit(ctx.db, actorOf(req), 'certificate.import_bundle', { type: 'certificate', id: res.certificate.id }, { filename: file.filename, scope, sha1: res.certificate.sha1 });
+      } catch (e) {
+        if (!(e instanceof HttpError && e.status === 409)) throw e;
+        out.certificateNote = e.message;
+        out.certificate = { existingId: (e.details as { existingId?: number } | null)?.existingId ?? null };
+      } finally {
+        f.data.fill(0);
+      }
+    }
+    for (const f of profiles) {
+      try {
+        const res = cred.importProfile(user, { scope, data: f.data });
+        out.profiles.push({ path: f.name, profile: res.profile, note: res.warnings[0] ?? null });
+        audit(ctx.db, actorOf(req), 'profile.import_bundle', { type: 'profile', id: res.profile.id }, { filename: file.filename, path: f.name, scope });
+      } catch (e) {
+        if (!(e instanceof HttpError && (e.status === 409 || e.status === 400))) throw e;
+        out.profiles.push({ path: f.name, profile: null, note: e.message });
       }
     }
     return out;

@@ -124,6 +124,70 @@ function CertificateUpload({ scope, onDone }: { scope: Scope; onDone: () => void
   );
 }
 
+function BundleUpload({ scope, onDone }: { scope: Scope; onDone: () => void }) {
+  const [file, setFile] = useState<File | null>(null);
+  const [password, setPassword] = useState('');
+  const [progress, setProgress] = useState<number | null>(null);
+  const [result, setResult] = useState<{ certificate: unknown; certificateNote: string | null; profiles: { path: string; profile: unknown; note: string | null }[] } | null>(null);
+  const act = useAction();
+
+  const close = () => {
+    setFile(null);
+    setPassword('');
+    setProgress(null);
+    act.setError(null);
+  };
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!file) return;
+    void act.run(async () => {
+      const uploadId = await uploadFile(file, 'credbundle', (p) => setProgress(p.total ? p.sent / p.total : 0));
+      const r = await post<typeof result>('/api/credentials/bundle/import', { uploadId, password: password || undefined, scope });
+      setResult(r);
+      close();
+      onDone();
+    });
+  };
+
+  return (
+    <div className="stack">
+      <FilePicker
+        label="Upload a .zip bundle"
+        hint="A .zip holding a .p12/.pfx certificate, one or more .mobileprovision profiles, and optionally a password.txt. Common for certificates shared on Telegram or Discord."
+        extensions={['.zip']}
+        onFiles={(f) => setFile(f[0])}
+      />
+      {result ? (
+        <Note tone="ok" title="Imported from the archive">
+          {result.certificate ? <div>{result.certificateNote ?? 'The certificate was added.'}</div> : null}
+          {result.profiles.map((p) => (
+            <div key={p.path}>
+              {p.path}: {p.profile ? 'added' : p.note ?? 'skipped'}
+            </div>
+          ))}
+        </Note>
+      ) : null}
+      <Dialog open={!!file} title="Import bundle" onClose={close}>
+        <form className="form" onSubmit={submit}>
+          <p className="muted">{file?.name}</p>
+          <Field label="Certificate password (if the archive has a .p12/.pfx)" help="Used once to open the file. Leave blank if the archive includes its own password.txt.">
+            {(p) => <input className="input" {...p} type="password" autoComplete="off" value={password} onChange={(e) => setPassword(e.target.value)} />}
+          </Field>
+          {progress !== null ? <progress value={progress} max={1} aria-label="Upload progress" /> : null}
+          <ErrorNote error={act.error} />
+          <div className="form-actions">
+            <Button onClick={close}>Cancel</Button>
+            <Button type="submit" variant="primary" pending={act.pending}>
+              Import
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+    </div>
+  );
+}
+
 function ProfileUpload({ scope, onDone }: { scope: Scope; onDone: () => void }) {
   const queue = useUploadQueue('profile', async (uploadId) => {
     const r = await post<{ profile: Profile; warnings: string[] }>('/api/profiles', { uploadId, scope });
@@ -218,6 +282,11 @@ export function CertificatesPage() {
       {can('credentials.personal') ? (
         <Section title="Import from GitHub" hint="Fetch a certificate and its profiles from a public repository.">
           <GithubImport onDone={certs.reload} />
+        </Section>
+      ) : null}
+      {can('credentials.personal') ? (
+        <Section title="Import a .zip bundle" hint="A certificate, its profiles and optionally a password.txt, all in one archive.">
+          <BundleUpload scope="personal" onDone={certs.reload} />
         </Section>
       ) : null}
       <Section title="Available certificates">
