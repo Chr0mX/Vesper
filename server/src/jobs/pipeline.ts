@@ -171,6 +171,8 @@ export async function runPipeline(input: PipelineInput, ev: PipelineEvents, isCa
     if (o.deviceUdid && !main.provisionsAllDevices && main.type !== 'app-store' && !main.devices.map((d) => d.toLowerCase()).includes(o.deviceUdid.toLowerCase())) {
       warn(`Device ${o.deviceUdid} is not listed in profile "${main.name}"; installation on it will fail`);
     }
+    if (!main.provisionsAllDevices && main.type !== 'app-store' && main.devices.length === 0) warn(`Profile "${main.name}" lists no devices, so it cannot be installed on any iPhone`);
+    else if (!main.provisionsAllDevices && main.type !== 'app-store') warn(`Profile "${main.name}" lists ${main.devices.length} device${main.devices.length === 1 ? '' : 's'}; the iPhone's UDID must be one of them or the install fails`);
     if (main.type === 'app-store') warn('This is an App Store distribution profile; apps signed with it cannot be installed directly on devices');
     const originalEnt = inspection.mainSignature.entitlements;
     if (originalEnt && typeof originalEnt === 'object') {

@@ -117,7 +117,7 @@ function ProvisionPanel({ ipa, onProvisioned }: { ipa: Ipa | null; onProvisioned
               </Field>
               <Field label="App name">{(p) => <input className="input" {...p} required maxLength={100} value={appName} onChange={(e) => setAppName(e.target.value)} />}</Field>
             </div>
-            <Field label="Device UDID (optional)" help="Registers the device with the team so the profile includes it.">
+            <Field label="Device UDID (optional)" help="Needed for the install to work: the profile only includes devices registered with the team before it is made. Leave it empty only if the device is already registered.">
               {(p) => <input className="input" {...p} autoCapitalize="characters" spellCheck={false} value={udid} onChange={(e) => setUdid(e.target.value)} />}
             </Field>
             <Check checked={revoke} onChange={setRevoke} label="Replace this server's Apple certificate if Apple refuses a new one" help="Revokes development certificates this server created earlier. Apps signed with them stop launching." />

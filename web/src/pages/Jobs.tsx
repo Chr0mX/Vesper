@@ -4,7 +4,7 @@ import { bytes, dateTime, duration, relative, shortHash, time } from '../lib/for
 import { useAction, useApi, useDocumentTitle } from '../lib/hooks';
 import { navigate, useParams, useSearchParams, Link } from '../lib/router';
 import { useSession } from '../lib/session';
-import { FINAL_STATUSES, PIPELINE, type Job, type JobDetail, type JobStatus } from '../lib/types';
+import { FINAL_STATUSES, PIPELINE, type Profile, type Job, type JobDetail, type JobStatus } from '../lib/types';
 import { Icon } from '../components/Icon';
 import {
   Async,
@@ -133,12 +133,33 @@ function Steps({ job }: { job: Job }) {
 function InstallPanel({ job }: { job: JobDetail }) {
   const act = useAction();
   const [link, setLink] = useState<{ itmsUrl: string; manifestUrl: string; expiresAt: number } | null>(null);
+  const profile = useApi<Profile>(`/api/profiles/${job.profileId}`);
   return (
     <Section id="install" title="Install on a device" hint="Open this page on the iPhone or iPad, in Safari or the home-screen app.">
       <div className="panel panel-body">
         <p className="muted">
           The device must trust this server’s HTTPS certificate, and the app’s profile must include the device (or be an enterprise profile). An install link works for a limited time.
         </p>
+        {profile.data ? (
+          profile.data.provisionsAllDevices ? (
+            <p className="muted">This profile works on any device.</p>
+          ) : (
+            <Details summary={`Devices in this profile (${profile.data.devices.length})`}>
+              <p className="faint">The iPhone's UDID must be one of these. If it is missing, register it under Apple ID → Devices, then sign again: a profile made earlier does not gain devices added later.</p>
+              {profile.data.devices.length ? (
+                <ul>
+                  {profile.data.devices.map((d) => (
+                    <li key={d}>
+                      <code>{d}</code>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <Note tone="danger">No device is registered in this profile, so it cannot be installed on any iPhone.</Note>
+              )}
+            </Details>
+          )
+        ) : null}
         {link ? (
           <>
             <a className="btn primary" href={link.itmsUrl}>
