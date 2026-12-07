@@ -7,6 +7,7 @@ import { useSession } from '../lib/session';
 import type { Certificate, Profile } from '../lib/types';
 import { uploadFile } from '../lib/upload';
 import { Icon } from '../components/Icon';
+import { GithubImport } from '../components/GithubImport';
 import { FilePicker, UploadList, useUploadQueue } from '../components/Uploader';
 import {
   Async,
@@ -212,6 +213,11 @@ export function CertificatesPage() {
       {can('credentials.personal') ? (
         <Section title="Add">
           <CertificateUpload scope="personal" onDone={certs.reload} />
+        </Section>
+      ) : null}
+      {can('credentials.personal') ? (
+        <Section title="Import from GitHub" hint="Fetch a certificate and its profiles from a public repository.">
+          <GithubImport onDone={certs.reload} />
         </Section>
       ) : null}
       <Section title="Available certificates">

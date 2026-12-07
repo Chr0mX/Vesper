@@ -2,7 +2,11 @@ import type { FastifyInstance } from 'fastify';
 import type { AppContext } from '../context.js';
 import { hasPerm, requirePerm, requireUser } from '../auth.js';
 import { audit } from '../audit.js';
-import { badRequest, forbidden, idParam, int, str } from '../http/errors.js';
+import { badRequest, forbidden, HttpError, idParam, int, str } from '../http/errors.js';
+import { fetchRepoFile, listCertificateFiles, MAX_P12_BYTES, MAX_PROFILE_BYTES, parseGithubUrl } from '../services/github.js';
+import { logger } from '../diag.js';
+
+const glog = logger('github');
 import { actorOf, body, numArray, params, query, sendFile } from '../http/util.js';
 
 export function registerCredentialRoutes(app: FastifyInstance, ctx: AppContext) {
@@ -18,6 +22,58 @@ export function registerCredentialRoutes(app: FastifyInstance, ctx: AppContext) 
     if (s !== 'personal' && s !== 'shared') throw badRequest('scope must be personal or shared');
     return s as 'personal' | 'shared';
   };
+
+  // ------------------------------------------------- import from a GitHub repository
+
+  app.post('/api/credentials/github/list', async (req) => {
+    const user = requireUser(req);
+    if (!hasPerm(user, 'credentials.personal') && !hasPerm(user, 'admin.credentials')) throw forbidden();
+    return listCertificateFiles(parseGithubUrl(str(body(req).url, 'Repository address', { max: 300 })));
+  });
+
+  app.post('/api/credentials/github/import', async (req) => {
+    const user = requireUser(req);
+    const b = body(req);
+    const scope = scopeOf(b.scope);
+    if (scope === 'shared' ? !hasPerm(user, 'admin.credentials') : !hasPerm(user, 'credentials.personal')) throw forbidden();
+    const repo = parseGithubUrl(str(b.url, 'Repository address', { max: 300 }));
+    const p12Path = b.p12Path ? str(b.p12Path, 'Certificate file', { max: 400 }) : null;
+    const profilePaths = Array.isArray(b.profilePaths) ? b.profilePaths.slice(0, 20).map((x) => str(x, 'Profile file', { max: 400 })) : [];
+    if (!p12Path && !profilePaths.length) throw badRequest('Choose a certificate, a profile, or both');
+    // Only files the repository's own listing contains can be fetched.
+    const listing = await listCertificateFiles(repo);
+    const known = new Map(listing.sets.flatMap((set) => [...set.certificates, ...set.profiles]).map((f) => [f.path, f]));
+    const pick = (path: string) => known.get(path) ?? (() => { throw badRequest(`${path} is not a certificate or profile file in that repository listing`); })();
+    const out: { certificate: unknown; certificateNote: string | null; profiles: { path: string; profile: unknown; note: string | null }[] } = { certificate: null, certificateNote: null, profiles: [] };
+    glog.info('importing from repository', { repo: listing.repo, ref: listing.ref, certificate: p12Path, profiles: profilePaths.length, scope });
+
+    if (p12Path) {
+      const data = await fetchRepoFile(repo, pick(p12Path), MAX_P12_BYTES);
+      try {
+        const res = await cred.importCertificate(user, { scope, name: str(b.name, 'Name', { optional: true, max: 120 }), p12: data, password: typeof b.password === 'string' ? b.password : '' });
+        out.certificate = res;
+        audit(ctx.db, actorOf(req), 'certificate.import_github', { type: 'certificate', id: res.certificate.id }, { repo: listing.repo, ref: listing.ref, path: p12Path, scope, sha1: res.certificate.sha1 });
+      } catch (e) {
+        if (!(e instanceof HttpError && e.status === 409)) throw e;
+        out.certificateNote = e.message;
+        out.certificate = { existingId: (e.details as { existingId?: number } | null)?.existingId ?? null };
+      } finally {
+        data.fill(0);
+      }
+    }
+    for (const path of profilePaths) {
+      const data = await fetchRepoFile(repo, pick(path), MAX_PROFILE_BYTES);
+      try {
+        const res = cred.importProfile(user, { scope, data });
+        out.profiles.push({ path, profile: res.profile, note: res.warnings[0] ?? null });
+        audit(ctx.db, actorOf(req), 'profile.import_github', { type: 'profile', id: res.profile.id }, { repo: listing.repo, ref: listing.ref, path, scope });
+      } catch (e) {
+        if (!(e instanceof HttpError && (e.status === 409 || e.status === 400))) throw e;
+        out.profiles.push({ path, profile: null, note: e.message });
+      }
+    }
+    return out;
+  });
 
   // ----------------------------------------------------------- certificates
 
