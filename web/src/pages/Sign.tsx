@@ -1,3 +1,4 @@
+import { certificateKind, groupByKind, KIND_LABEL, profileKind, teamKind } from '../lib/accountKind';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { errorMessage, get, post, qs } from '../lib/api';
 import { bytes, date, daysUntil } from '../lib/format';
@@ -93,10 +94,14 @@ function ProvisionPanel({ ipa, onProvisioned }: { ipa: Ipa | null; onProvisioned
             <Field label="Apple ID">
               {(p) => (
                 <select className="input" {...p} value={accountId ?? ''} onChange={(e) => setAccountId(Number(e.target.value))}>
-                  {list.map((a) => (
-                    <option key={a.id} value={a.id} disabled={a.status !== 'active' || !a.teamId}>
-                      {a.appleId} {a.teamName ? `— ${a.teamName}` : ''} {a.status !== 'active' ? `(${a.status})` : !a.teamId ? '(choose a team first)' : ''}
-                    </option>
+                  {groupByKind(list, (a) => teamKind(a.teamType)).map((g) => (
+                    <optgroup key={g.kind} label={KIND_LABEL[g.kind]}>
+                      {g.items.map((a) => (
+                        <option key={a.id} value={a.id} disabled={a.status !== 'active' || !a.teamId}>
+                          {a.appleId} {a.teamName ? `— ${a.teamName}` : ''} {a.status !== 'active' ? `(${a.status})` : !a.teamId ? '(choose a team first)' : ''}
+                        </option>
+                      ))}
+                    </optgroup>
                   ))}
                 </select>
               )}
@@ -385,11 +390,15 @@ export function SignPage() {
               <Field label="Certificate">
                 {(p) => (
                   <select className="input" {...p} value={certId ?? ''} onChange={(e) => setCertId(Number(e.target.value))}>
-                    {list.map((c) => (
-                      <option key={c.id} value={c.id} disabled={!usableCert(c)}>
-                        {c.name} — {certStatus(c).label}
-                        {c.notAfter ? `, until ${date(c.notAfter)}` : ''}
-                      </option>
+                    {groupByKind(list, (c) => certificateKind(c, profiles.data ?? [])).map((g) => (
+                      <optgroup key={g.kind} label={KIND_LABEL[g.kind]}>
+                        {g.items.map((c) => (
+                          <option key={c.id} value={c.id} disabled={!usableCert(c)}>
+                            {c.name} — {certStatus(c).label}
+                            {c.notAfter ? `, until ${date(c.notAfter)}` : ''}
+                          </option>
+                        ))}
+                      </optgroup>
                     ))}
                   </select>
                 )}
@@ -399,16 +408,20 @@ export function SignPage() {
           <Async value={profiles} empty={(l) => (l.length ? null : <Empty title="No profile available" action={<LinkButton to="/profiles">Profiles</LinkButton>} />)}>
             {() => (
               <>
-                <Field label="Profile for the app" help="Profiles made for the selected certificate are listed first.">
+                <Field label="Profile for the app" help="Grouped by paid or free, judged by how long the profile lasts: about 7 days is a free Apple ID. Profiles made for the selected certificate are listed first within each group.">
                   {(p) => (
                     <select className="input" {...p} value={profileId ?? ''} onChange={(e) => setProfileId(Number(e.target.value))}>
                       <option value="" disabled>
                         Choose a profile
                       </option>
-                      {matchingProfiles.map((pr) => (
-                        <option key={pr.id} value={pr.id} disabled={pr.expired}>
-                          {pr.name} — {pr.bundlePattern ?? '?'} ({profileStatus(pr).label})
-                        </option>
+                      {groupByKind(matchingProfiles, profileKind).map((g) => (
+                        <optgroup key={g.kind} label={KIND_LABEL[g.kind]}>
+                          {g.items.map((pr) => (
+                            <option key={pr.id} value={pr.id} disabled={pr.expired}>
+                              {pr.name} — {pr.bundlePattern ?? '?'} ({profileStatus(pr).label})
+                            </option>
+                          ))}
+                        </optgroup>
                       ))}
                     </select>
                   )}
