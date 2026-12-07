@@ -27,9 +27,18 @@ export function QuickSign() {
   useEffect(() => {
     if (accountId === null && usable.length) setAccountId(usable[0].id);
   }, [usable.length, accountId]);
+  // The choice is remembered in this browser only, so a different phone starts with no choice instead of someone else's iPhone.
+  const storeKey = account ? `vesper.quicksign.device.${account.id}` : null;
   useEffect(() => {
-    if (!udid && devices.data?.length) setUdid(devices.data[devices.data.length - 1].udid);
-  }, [devices.data, udid]);
+    if (udid || !devices.data?.length || !storeKey) return;
+    const saved = window.localStorage.getItem(storeKey);
+    if (saved && devices.data.some((d) => d.udid === saved)) setUdid(saved);
+    else if (devices.data.length === 1) setUdid(devices.data[0].udid);
+  }, [devices.data, udid, storeKey]);
+  const choose = (u: string) => {
+    setUdid(u);
+    if (storeKey && u) window.localStorage.setItem(storeKey, u);
+  };
   useEffect(() => {
     if (ipaId === null && ipas.data?.length) setIpaId(ipas.data[0].id);
   }, [ipas.data, ipaId]);
@@ -101,7 +110,10 @@ export function QuickSign() {
           <strong>2. Your Apple ID</strong>
           <Field label="Apple ID">
             {(p) => (
-              <select className="input" {...p} value={accountId ?? ''} onChange={(e) => setAccountId(Number(e.target.value))}>
+              <select className="input" {...p} value={accountId ?? ''} onChange={(e) => {
+                setAccountId(Number(e.target.value));
+                setUdid('');
+              }}>
                 {usable.map((a) => (
                   <option key={a.id} value={a.id}>
                     {a.appleId} {a.teamType === 'free' ? '(free)' : '(paid)'}
@@ -114,9 +126,12 @@ export function QuickSign() {
         <div className="stack">
           <strong>3. Your iPhone</strong>
           {devices.data?.length ? (
-            <Field label="iPhone" help="The iPhones registered with this Apple ID. The app can only be installed on the one you choose.">
+            <Field label="iPhone" help="The iPhones registered with this Apple ID. The app can only be installed on the one you choose. Using another phone? Press the button below to add it, then it is selected.">
               {(p) => (
-                <select className="input" {...p} value={udid} onChange={(e) => setUdid(e.target.value)}>
+                <select className="input" {...p} value={udid} onChange={(e) => choose(e.target.value)}>
+                  <option value="" disabled>
+                    Choose your iPhone
+                  </option>
                   {devices.data!.map((d) => (
                     <option key={d.id} value={d.udid}>
                       {d.name}
@@ -130,7 +145,7 @@ export function QuickSign() {
           )}
           <UdidCapture
             onReceived={(u) => {
-              setUdid(u);
+              choose(u);
               toast('iPhone found. It is registered when you press the button.');
             }}
           />
