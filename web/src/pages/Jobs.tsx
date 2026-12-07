@@ -130,6 +130,12 @@ function Steps({ job }: { job: Job }) {
   );
 }
 
+/** A dotted name that is not an IP address and not a typical local-network name. */
+function looksLikePublicName(host: string): boolean {
+  if (!host.includes('.') || /^[\d.]+$/.test(host) || host.includes(':')) return false;
+  return !/\.(local|lan|home|internal|localdomain)$/i.test(host);
+}
+
 function InstallPanel({ job }: { job: JobDetail }) {
   const act = useAction();
   const [link, setLink] = useState<{ itmsUrl: string; manifestUrl: string; expiresAt: number } | null>(null);
@@ -138,7 +144,10 @@ function InstallPanel({ job }: { job: JobDetail }) {
     <Section id="install" title="Install on a device" hint="Open this page on the iPhone or iPad, in Safari or the home-screen app.">
       <div className="panel panel-body">
         <p className="muted">
-          The device must trust this server’s HTTPS certificate, and the app’s profile must include the device (or be an enterprise profile). An install link works for a limited time.
+          {looksLikePublicName(window.location.hostname)
+            ? 'This page is open on a domain name. If that domain has a publicly trusted certificate, as it normally does behind a proxy, the iPhone needs nothing installed.'
+            : 'The address you opened this page on is not a public domain name, so the iPhone must trust this server’s own certificate first (Settings, Device trust page). Opening Vesper through your domain avoids that.'}{' '}
+          The app’s profile must include the device (or be an enterprise profile). An install link works for a limited time.
         </p>
         {profile.data ? (
           profile.data.provisionsAllDevices ? (
