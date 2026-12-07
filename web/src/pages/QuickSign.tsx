@@ -23,6 +23,7 @@ export function QuickSign() {
   const devices = useApi<AppleDevice[]>(account ? `/api/apple/accounts/${account.id}/devices` : null);
   const [udid, setUdid] = useState('');
   const [step, setStep] = useState('');
+  const [dual, setDual] = useState(true);
   const run = useAction();
   const toast = useToast();
 
@@ -87,6 +88,7 @@ export function QuickSign() {
         profileIds: [r.profileId, ...r.extensionProfileIds],
         options: {
           dropUncoveredExtensions: true,
+          hashMode: dual ? 'dual' : 'auto',
           ...(udid ? { deviceUdid: udid } : {}),
           ...(changed ? { customize: { bundleId: r.bundleId, updateNestedIds: true } } : {}),
         },
@@ -175,6 +177,10 @@ export function QuickSign() {
             }}
           />
         </div>
+        <label className="check-row">
+          <input type="checkbox" checked={dual} onChange={(e) => setDual(e.target.checked)} />
+          <span>Wide-compatibility signature (SHA-1 and SHA-256). Turn this off to sign with SHA-256 only.</span>
+        </label>
         <ErrorNote error={run.error} />
         {step ? <Note>{step}</Note> : null}
         <div className="form-actions">
