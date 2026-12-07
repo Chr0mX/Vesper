@@ -94,6 +94,15 @@ async function main() {
   }
   log(`Anisette mode: ${getSettings(ctx.db).anisette.mode}; jobs run ${cfg.limits.jobConcurrency} at a time.`);
 
+  // An error nobody handled should reach the log with its stack, not vanish with the process.
+  process.on('unhandledRejection', (reason) => {
+    console.error(`[vesper] unhandled promise rejection (the server keeps running): ${(reason as Error)?.stack ?? String(reason)}`);
+  });
+  process.on('uncaughtException', (e) => {
+    console.error(`[vesper] uncaught exception, stopping: ${e.stack ?? e}`);
+    process.exit(1);
+  });
+
   let stopping = false;
   const shutdown = async (signal: string) => {
     if (stopping) return;

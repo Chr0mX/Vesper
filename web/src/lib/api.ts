@@ -35,7 +35,9 @@ async function parseError(res: Response): Promise<ApiError> {
   } catch {
     body = null;
   }
-  const message = body?.error ?? (res.status >= 500 ? 'The server ran into an error.' : `Request failed (${res.status})`);
+  // An answer without Vesper's JSON error body came from somewhere else: a proxy in front of Vesper
+  // (timeout, Vesper restarting or unreachable) or a crash. Say so, with the status, instead of guessing.
+  const message = body?.error ?? (res.status >= 500 ? `The server ran into an error (HTTP ${res.status}). The answer did not come from Vesper itself: check data/logs/server.log, and the reverse proxy if you use one.` : `Request failed (${res.status})`);
   return new ApiError(message, res.status, body?.code ?? `http_${res.status}`, body?.details ?? null);
 }
 
