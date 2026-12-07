@@ -19,6 +19,7 @@ import { registerTweakRoutes } from './routes/tweaks.js';
 import { registerAppleRoutes } from './routes/apple.js';
 import { registerSystemRoutes } from './routes/system.js';
 import { registerInstallRoutes } from './routes/install.js';
+import { registerUdidRoutes } from './routes/udid.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -117,6 +118,7 @@ export async function buildApp(ctx: AppContext, opts: AppOptions): Promise<Fasti
   registerAppleRoutes(app, ctx);
   registerSystemRoutes(app, ctx);
   registerInstallRoutes(app, ctx);
+  registerUdidRoutes(app, ctx);
 
   registerStatic(app);
   return app;

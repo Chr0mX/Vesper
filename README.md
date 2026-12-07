@@ -200,6 +200,10 @@ Remove the task (the data stays):
 powershell -ExecutionPolicy Bypass -File scripts\windows\unregister-task.ps1
 ```
 
+## Finding a device's UDID
+
+In **Apple account → Devices**, press **Get UDID from an iPhone**. Vesper creates a one-time link (valid 15 minutes, works once). Open it in Safari on the iPhone and install the profile in Settings. The iPhone sends its UDID, model and iOS version to Vesper, the field fills in by itself, and the profile can be removed afterwards. The link must be reachable over HTTPS from the phone (the public address, or a trusted local CA). The signature on the device's answer is not verified; the one-time token is what authorises it.
+
 ## Updating
 
 Double-click **`update.bat`**. It stops Vesper if it is running, runs `git pull`, rebuilds, keeps the data and configuration, and starts Vesper again. It stops without changing anything when the folder has local changes.

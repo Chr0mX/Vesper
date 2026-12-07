@@ -298,6 +298,19 @@ const MIGRATIONS: string[] = [
   ALTER TABLE ipas ADD COLUMN executable TEXT;
   ALTER TABLE apple_accounts ADD COLUMN anisette_identity_id INTEGER;
   `,
+  // Reading a device's UDID through an iOS "Profile Service" profile (routes/udid.ts).
+  `
+  CREATE TABLE udid_requests (
+    token_hash TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    received_at INTEGER,
+    udid TEXT,
+    product TEXT,
+    version TEXT
+  );
+  `,
 ];
 
 export class Db {
