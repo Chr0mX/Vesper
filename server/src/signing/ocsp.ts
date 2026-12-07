@@ -1,5 +1,8 @@
 import crypto from 'node:crypto';
 import { body, certParts, children, nul, octet, oid, oidToString, raw, readTlv, seq, type Tlv } from '../util/der.js';
+import { errInfo, logger, safeUrl } from '../diag.js';
+
+const log = logger('signing');
 
 export type RevocationStatus = 'good' | 'revoked' | 'unknown';
 
@@ -69,8 +72,8 @@ export function parseOcspResponse(resp: Buffer, req: ReturnType<typeof buildOcsp
       try {
         const x = new crypto.X509Certificate(raw(basic, c));
         if (x.checkIssued(issuer) && x.verify(issuer.publicKey)) candidates.push(x);
-      } catch {
-        /* ignore unparsable responder certs */
+      } catch (e) {
+        log.warn('OCSP response carries a certificate that could not be parsed or checked; ignoring it', { err: errInfo(e).message });
       }
     }
   }
@@ -78,10 +81,12 @@ export function parseOcspResponse(resp: Buffer, req: ReturnType<typeof buildOcsp
   const verified = !!sigAlg && candidates.some((c) => {
     try {
       return crypto.verify(sigAlg, tbsRaw, c.publicKey, sigBits);
-    } catch {
+    } catch (e) {
+      log.warn('OCSP signature check threw; treating the response as unverified', { err: errInfo(e).message });
       return false;
     }
   });
+  if (!verified) log.warn('OCSP response signature was not verified', { candidates: candidates.length, hasSigAlg: !!sigAlg });
   if (!verified) return { ...base, status: 'unknown', detail: 'The OCSP response signature could not be verified' };
 
   const tbsKids = children(basic, tbs);
@@ -128,6 +133,7 @@ export async function checkOcsp(certDer: Buffer, issuerDer: Buffer, url: string,
     if (buf.length > 1 << 20) return { ...base, status: 'unknown', detail: 'OCSP response is too large' };
     return parseOcspResponse(buf, req, issuerDer);
   } catch (e) {
+    log.warn('OCSP request failed; revocation status is unknown', { responder: safeUrl(url), err: errInfo(e) });
     return { ...base, status: 'unknown', detail: `OCSP check failed: ${(e as Error).message}` };
   }
 }

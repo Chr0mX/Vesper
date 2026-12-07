@@ -7,7 +7,10 @@ import { createContext } from './bootstrap.js';
 import { buildApp } from './app.js';
 import { getSettings } from './context.js';
 import { teeOutputToFile } from './util/logfile.js';
+import { errInfo, logger } from './diag.js';
 import { SharedPortListener } from './http/listener.js';
+
+const dlog = logger('process');
 
 async function main() {
   const cfg = loadConfig();
@@ -65,7 +68,7 @@ async function main() {
     const t = setInterval(() => {
       Promise.resolve()
         .then(fn)
-        .catch((e) => console.error('[vesper] background task failed:', e));
+        .catch((e) => dlog.error('background task failed', { err: errInfo(e) }));
     }, ms);
     t.unref();
     timers.push(t);
@@ -96,12 +99,14 @@ async function main() {
 
   // An error nobody handled should reach the log with its stack, not vanish with the process.
   process.on('unhandledRejection', (reason) => {
-    console.error(`[vesper] unhandled promise rejection (the server keeps running): ${(reason as Error)?.stack ?? String(reason)}`);
+    dlog.error('unhandled promise rejection (the server keeps running)', { err: errInfo(reason) });
   });
-  process.on('uncaughtException', (e) => {
-    console.error(`[vesper] uncaught exception, stopping: ${e.stack ?? e}`);
+  process.on('uncaughtException', (e, origin) => {
+    dlog.error('uncaught exception, stopping', { origin, err: errInfo(e) });
     process.exit(1);
   });
+  process.on('warning', (w) => dlog.warn('node process warning', { err: errInfo(w) }));
+  process.on('exit', (code) => dlog.info('process exiting', { code }));
 
   let stopping = false;
   const shutdown = async (signal: string) => {
@@ -125,6 +130,6 @@ async function main() {
 }
 
 main().catch((e) => {
-  console.error(`[vesper] failed to start: ${(e as Error).stack ?? e}`);
+  dlog.error('failed to start', { err: errInfo(e) });
   process.exit(1);
 });

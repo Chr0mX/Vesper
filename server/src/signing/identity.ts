@@ -1,6 +1,9 @@
 import crypto from 'node:crypto';
 import forge from 'node-forge';
 import { APPLE_CA_PEMS } from './apple-ca.js';
+import { errInfo, logger } from '../diag.js';
+
+const log = logger('signing');
 
 export interface CertificateInfo {
   commonName: string;
@@ -45,7 +48,8 @@ function extensionUrl(cert: forge.pki.Certificate, method: 'ocsp' | 'caIssuers')
       const [m, loc] = ad.value as forge.asn1.Asn1[];
       if (forge.asn1.derToOid(m.value as string) === wanted && loc.type === 6) return String(loc.value);
     }
-  } catch {
+  } catch (e) {
+    log.debug('AIA extension of the certificate could not be parsed; the issuer will not be fetched from it', { err: errInfo(e).message });
     return null;
   }
   return null;
@@ -87,9 +91,11 @@ export function parseP12(data: Buffer, password: string): SigningIdentity {
       break;
     } catch (e) {
       lastError = e;
+      log.debug('p12 open attempt failed', { attempt: attempts.indexOf(pw) + 1, of: attempts.length, usedPassword: pw !== '' && pw !== undefined, err: errInfo(e).message });
     }
   }
   if (!p12) {
+    log.warn('the p12 could not be opened with any password attempt', { attempts: attempts.length, err: errInfo(lastError).message });
     const msg = String((lastError as Error)?.message ?? lastError);
     throw new P12Error(/MAC|password|decrypt/i.test(msg) ? 'The certificate password is incorrect' : `Unable to read the .p12 file: ${msg}`);
   }

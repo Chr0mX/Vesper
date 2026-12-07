@@ -7,7 +7,8 @@ import type { AppContext } from './context.js';
 import { CSRF_HEADER, SESSION_COOKIE } from './auth.js';
 import { HttpError } from './http/errors.js';
 import { mimeFor } from './http/util.js';
-import { requestHost, requestIsHttps } from './http/origin.js';
+import { requestContext, requestHost, requestIsHttps } from './http/origin.js';
+import { errInfo, logger, safeUrl } from './diag.js';
 import { makeTrustProxy } from './http/trust.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerAdminRoutes } from './routes/admin.js';
@@ -22,6 +23,8 @@ import { registerInstallRoutes } from './routes/install.js';
 import { registerUdidRoutes } from './routes/udid.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+
+const hlog = logger('http');
 
 export function webRoot(): string {
   return process.env.VESPER_WEB_DIR ? path.resolve(process.env.VESPER_WEB_DIR) : path.resolve(here, '../../web/dist');
@@ -95,16 +98,18 @@ export async function buildApp(ctx: AppContext, opts: AppOptions): Promise<Fasti
   app.setErrorHandler((err: unknown, req, reply) => {
     if (err instanceof HttpError) {
       // Handled errors with a 5xx status (Apple or Anisette trouble) were invisible in the log.
-      if (err.status >= 500) console.error(`[vesper] ${req.method} ${req.url.split('?')[0]} -> ${err.status} ${err.code}: ${err.message}`);
+      if (err.status >= 500) hlog.error('request failed', { method: req.method, url: safeUrl(req.url), status: err.status, code: err.code, message: err.message, err: errInfo(err), ...requestContext(req) });
+      else if (/^\/(install|udid)\//.test(req.url)) hlog.warn('device-facing request rejected', { method: req.method, url: safeUrl(req.url), status: err.status, code: err.code, ...requestContext(req) });
       return reply.code(err.status).send({ error: err.message, code: err.code, details: err.details ?? null });
     }
     const e = err as { statusCode?: number; message?: string; code?: string };
     if (e.statusCode && e.statusCode >= 400 && e.statusCode < 500) {
+      hlog.warn('bad request rejected by the framework', { method: req.method, url: safeUrl(req.url), status: e.statusCode, code: e.code, message: e.message, ...requestContext(req) });
       const msg = e.code === 'FST_ERR_CTP_BODY_TOO_LARGE' ? 'The request body is too large' : e.message ?? 'Bad request';
       return reply.code(e.statusCode).send({ error: msg, code: e.code ?? 'bad_request', details: null });
     }
     req.log.error(err);
-    if (!opts.logger) console.error(`[vesper] ${req.method} ${req.url.split('?')[0]}:`, err);
+    hlog.error('unhandled error in a request handler (500)', { method: req.method, url: safeUrl(req.url), err: errInfo(err), ...requestContext(req) });
     return reply.code(500).send({ error: 'Internal server error. The details are in the server log.', code: 'internal', details: null });
   });
 

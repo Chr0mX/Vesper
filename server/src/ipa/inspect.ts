@@ -6,6 +6,9 @@ import { isDict, parsePlistDict, plistToJson, type PlistDict } from '../util/pli
 import { parseProfile, profileSummary } from '../signing/profile.js';
 import { findNestedBundles, listFiles } from '../signing/signer.js';
 import { normalizeIosPng, pngSize } from './png.js';
+import { errInfo, logger } from '../diag.js';
+
+const log = logger('ipa');
 
 export interface BinaryInfo {
   path: string;
@@ -82,7 +85,8 @@ export function inspectBinary(file: string, rel: string): BinaryInfo {
         info.signatureKind = sig.cms ? 'certificate' : 'adhoc';
         info.identifier = sig.codeDirectories[0]?.identifier ?? null;
         info.teamId = sig.codeDirectories[0]?.teamId ?? null;
-      } catch {
+      } catch (e) {
+        log.warn('a binary has a code signature that could not be parsed; treating it as unsigned', { path: rel, err: errInfo(e).message });
         info.signed = false;
       }
     }
@@ -98,7 +102,8 @@ function mainEntitlements(file: string): unknown | null {
     if (!a.codeSignature) return null;
     const sig = parseSuperBlob(a.buf.subarray(a.codeSignature.dataoff, a.codeSignature.dataoff + a.codeSignature.datasize));
     return sig.entitlementsXml ? plistToJson(parsePlistDict(sig.entitlementsXml)) : null;
-  } catch {
+  } catch (e) {
+    log.warn('the main binary entitlements could not be read; entitlement comparison will be skipped', { err: errInfo(e).message });
     return null;
   }
 }
@@ -121,6 +126,7 @@ export function inspectApp(appDir: string): IpaInspection {
     try {
       binaries.push(inspectBinary(full, rel));
     } catch (e) {
+      log.warn('a Mach-O file could not be inspected', { path: rel, err: errInfo(e) });
       warnings.push(`${rel}: ${(e as Error).message}`);
     }
   }
@@ -136,8 +142,8 @@ export function inspectApp(appDir: string): IpaInspection {
         const p = parsePlistDict(fs.readFileSync(path.join(b.dir, 'Info.plist')));
         if (isDict(p.NSExtension) && typeof p.NSExtension.NSExtensionPointIdentifier === 'string') point = p.NSExtension.NSExtensionPointIdentifier;
         else if (isDict(p.EXAppExtensionAttributes) && typeof p.EXAppExtensionAttributes.EXExtensionPointIdentifier === 'string') point = p.EXAppExtensionAttributes.EXExtensionPointIdentifier;
-      } catch {
-        /* reported below */
+      } catch (e) {
+        log.warn('extension Info.plist is unreadable; its extension point is unknown', { path: b.rel, err: errInfo(e).message });
       }
       return { path: b.rel, bundleId: b.bundleId, extensionPoint: point };
     });
@@ -150,6 +156,7 @@ export function inspectApp(appDir: string): IpaInspection {
     try {
       embeddedProfile = profileSummary(parseProfile(fs.readFileSync(profPath)));
     } catch (e) {
+      log.warn('the IPA embedded.mobileprovision cannot be read', { err: errInfo(e) });
       warnings.push(`embedded.mobileprovision cannot be read: ${(e as Error).message}`);
     }
   }
@@ -212,7 +219,8 @@ export function extractIcon(appDir: string): Buffer | null {
   let info: PlistDict;
   try {
     info = parsePlistDict(fs.readFileSync(path.join(appDir, 'Info.plist')));
-  } catch {
+  } catch (e) {
+    log.warn('no app icon: Info.plist is unreadable', { err: errInfo(e).message });
     return null;
   }
   const prefixes = iconNames(info).map((n) => n.replace(/\.png$/i, ''));
@@ -223,8 +231,8 @@ export function extractIcon(appDir: string): Buffer | null {
       const buf = normalizeIosPng(fs.readFileSync(path.join(appDir, f)));
       const size = pngSize(buf);
       if (size && (!best || size.width * size.height > best.area)) best = { buf, area: size.width * size.height };
-    } catch {
-      /* skip unreadable icons */
+    } catch (e) {
+      log.debug('icon candidate skipped', { file: f, err: errInfo(e).message });
     }
   }
   return best?.buf ?? null;

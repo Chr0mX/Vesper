@@ -11,6 +11,7 @@ import { analyzeDeb, analyzeDylib, findHookingProvider } from '../tweaks/analyze
 import { parseDeb } from '../tweaks/deb.js';
 import { injectTweaks, type InjectItem, type InjectReport } from '../tweaks/inject.js';
 import { isDict, parsePlistDict } from '../util/plist.js';
+import { errInfo, fingerprint, logger, type Logger } from '../diag.js';
 
 export type JobStage = 'queued' | 'preparing' | 'inspecting' | 'validating' | 'injecting' | 'customizing' | 'signing' | 'verifying' | 'packaging' | 'completed' | 'failed' | 'cancelled';
 export const ACTIVE_STAGES: JobStage[] = ['preparing', 'inspecting', 'validating', 'injecting', 'customizing', 'signing', 'verifying', 'packaging'];
@@ -61,8 +62,8 @@ export interface PipelineEvents {
 }
 
 export class PipelineError extends Error {
-  constructor(message: string, readonly report: JobReport) {
-    super(message);
+  constructor(message: string, readonly report: JobReport, options?: { cause?: unknown }) {
+    super(message, options);
   }
 }
 
@@ -70,23 +71,64 @@ function emptyReport(): JobReport {
   return { app: null, outcome: { packaged: false, signed: false, verified: false, deviceTested: false }, customize: null, injection: null, signing: null, verification: null, output: null, warnings: [], timings: {} };
 }
 
+/** The Info.plist keys that decide installability, for the before/after lines. Reads only, never throws. */
+function plistFacts(appDir: string): Record<string, unknown> {
+  try {
+    const i = parsePlistDict(fs.readFileSync(path.join(appDir, 'Info.plist')));
+    return {
+      id: i.CFBundleIdentifier,
+      exe: i.CFBundleExecutable,
+      minOS: i.MinimumOSVersion,
+      uiSupportedDevices: Array.isArray(i.UISupportedDevices) ? i.UISupportedDevices.length : undefined,
+      deviceFamily: i.UIDeviceFamily,
+      version: i.CFBundleShortVersionString,
+    };
+  } catch (e) {
+    return { unreadable: errInfo(e).message };
+  }
+}
+
+/** Safe facts about a profile: names, counts and keys, never the profile itself or the device UDIDs. */
+function profileFacts(p: ProvisioningProfile): Record<string, unknown> {
+  return {
+    name: p.name,
+    uuid: p.uuid,
+    type: p.type,
+    team: p.teamId,
+    appId: p.applicationIdentifier,
+    pattern: p.bundlePattern,
+    created: p.created?.toISOString(),
+    expires: p.expires?.toISOString(),
+    daysLeft: p.expires ? Math.round((p.expires.getTime() - Date.now()) / 86_400_000) : undefined,
+    devices: p.devices.length,
+    allDevices: p.provisionsAllDevices,
+    certs: p.certificateSha1s.length,
+    entitlementKeys: Object.keys(p.entitlements),
+  };
+}
+
 /** The signing pipeline for one job. Runs inside a worker thread; everything here is synchronous or awaited in order. */
 export async function runPipeline(input: PipelineInput, ev: PipelineEvents, isCancelled: () => boolean): Promise<JobReport> {
   const report = emptyReport();
   const o = input.options;
-  let t = Date.now();
+  const d: Logger = logger('pipeline', { job: input.jobId });
+  const t0 = Date.now();
+  let t = t0;
   const mark = (name: string) => {
     report.timings[name] = Date.now() - t;
+    d.info(`step ${name} done`, { ms: report.timings[name], totalMs: Date.now() - t0 });
     t = Date.now();
   };
   const checkCancel = () => {
     if (isCancelled()) throw new CancelledError();
   };
   const fail = (msg: string): never => {
+    d.error('pipeline check failed', { message: msg, totalMs: Date.now() - t0 });
     throw new PipelineError(msg, report);
   };
   const warn = (w: string) => {
     report.warnings.push(w);
+    d.warn('pipeline warning', { message: w });
     ev.log('warn', w);
   };
 
@@ -97,6 +139,13 @@ export async function runPipeline(input: PipelineInput, ev: PipelineEvents, isCa
     fs.mkdirSync(extractRoot, { recursive: true });
     const profiles: ProvisioningProfile[] = input.profiles.map((b) => parseProfile(Buffer.from(b, 'base64')));
     if (!profiles.length) fail('No provisioning profile selected');
+    d.info('inputs', { options: { hash: o.hashMode ?? 'auto', wildcard: o.resolveWildcardAppId ?? true, dropUncoveredExtensions: !!o.dropUncoveredExtensions, removeEntitlements: o.removeEntitlements ?? [], customizeKeys: Object.keys(o.customize ?? {}), tweakIds: o.tweakIds ?? [], deviceChecked: !!o.deviceUdid } });
+    d.info('signing certificate', { subjectCN: input.key.subjectCN, team: input.key.teamId, sha1: input.key.sha1, chain: input.key.chainDer.length, certBytes: Buffer.from(input.key.certDer, 'base64').length });
+    for (const [i, p] of profiles.entries()) {
+      d.info(i === 0 ? 'profile (main)' : `profile (extra ${i})`, profileFacts(p));
+      if (p.expires && p.expires.getTime() < Date.now() + 86_400_000) d.warn('profile expires within a day', { name: p.name, expires: p.expires.toISOString() });
+      if (!p.certificateSha1s.includes(input.key.sha1.toUpperCase())) d.warn('profile does not list the signing certificate', { name: p.name, listed: p.certificateSha1s.length });
+    }
     mark('prepare');
 
     // ---------------------------------------------------------- inspect
@@ -110,6 +159,9 @@ export async function runPipeline(input: PipelineInput, ev: PipelineEvents, isCa
     if (inspection.encrypted) fail(`These executables are FairPlay-encrypted and cannot be signed or injected: ${inspection.encryptedBinaries.join(', ')}. Use a decrypted IPA.`);
     report.app = { name: inspection.appName, bundleId: inspection.bundleId, originalBundleId: inspection.bundleId, version: inspection.version, build: inspection.build, minOs: inspection.minOs, archs: inspection.archs };
     ev.log('info', `${inspection.appName} ${inspection.version} (${inspection.bundleId}), ${inspection.binaries.length} Mach-O files, ${inspection.extensions.length} extensions`);
+    d.info('Info.plist before customization', plistFacts(appDir));
+    d.info('IPA inspected', { files: ex.entries, bytes: ex.bytes, skippedSymlinks: ex.skippedSymlinks.length, encrypted: inspection.encrypted, machO: inspection.binaries.length, archs: inspection.archs, frameworks: inspection.frameworks.length, watchApps: inspection.watchApps.length, urlSchemes: inspection.urlSchemes.length, embeddedProfile: !!inspection.embeddedProfile, originalSignature: inspection.mainSignature.kind, minOs: inspection.minOs, supportedDevices: inspection.supportedDevices?.length ?? null, originalTeam: inspection.mainSignature.teamId });
+    for (const x of inspection.extensions) d.info('extension found', { path: x.path, id: x.bundleId, point: x.extensionPoint });
     mark('inspect');
     checkCancel();
 
@@ -119,9 +171,14 @@ export async function runPipeline(input: PipelineInput, ev: PipelineEvents, isCa
       const { iconPath, ...rest } = o.customize;
       const c: CustomizeOptions = { ...rest };
       if (iconPath) c.iconPng = fs.readFileSync(iconPath);
+      d.info('customizing', { keys: Object.keys(rest), icon: !!iconPath });
       report.customize = customizeApp(appDir, c);
       for (const w of report.customize.warnings) warn(w);
-      for (const ch of report.customize.changes) ev.log('info', ch);
+      for (const ch of report.customize.changes) {
+        ev.log('info', ch);
+        d.info('customize change', { change: ch });
+      }
+      d.info('Info.plist after customization', plistFacts(appDir));
       mark('customize');
       checkCancel();
     }
@@ -133,6 +190,7 @@ export async function runPipeline(input: PipelineInput, ev: PipelineEvents, isCa
       const limits = { maxEntries: 20000, maxTotalBytes: 512 * 1048576 };
       for (const tw of input.tweaks) {
         const data = fs.readFileSync(tw.path);
+        d.info('tweak input', { label: tw.label, kind: tw.kind, bytes: data.length, sha: fingerprint(data) });
         if (tw.kind === 'deb') {
           const { analysis, parsed } = await analyzeDeb(data, limits);
           items.push({ label: tw.label, analysis, deb: parsed });
@@ -150,10 +208,14 @@ export async function runPipeline(input: PipelineInput, ev: PipelineEvents, isCa
           runtime = { label: input.runtime.label, data: provider!.data };
         } else runtime = { label: input.runtime.label, data };
       }
+      d.info('runtime', input.runtime ? { label: input.runtime.label, kind: input.runtime.kind, bytes: runtime?.data.length } : { none: true });
       const info = parsePlistDict(fs.readFileSync(path.join(appDir, 'Info.plist')));
       report.injection = injectTweaks(appDir, String(info.CFBundleExecutable), items, { weak: o.injectWeak ?? false, runtime, minOs: String(info.MinimumOSVersion ?? '14.0') });
       for (const w of report.injection.warnings) warn(w);
       ev.log('info', `Injected: ${report.injection.injected.join(', ')}`);
+      d.info('injection result', { injected: report.injection.injected, installed: report.injection.installed.length, rewrites: report.injection.rewrites.length, warnings: report.injection.warnings.length });
+      for (const r of report.injection.rewrites.slice(0, 40)) d.info('injection rewrite', { rewrite: r });
+      d.info('Info.plist after injection', plistFacts(appDir));
       mark('inject');
       checkCancel();
     }
@@ -176,16 +238,32 @@ export async function runPipeline(input: PipelineInput, ev: PipelineEvents, isCa
     if (main.type === 'app-store') warn('This is an App Store distribution profile; apps signed with it cannot be installed directly on devices');
     const originalEnt = inspection.mainSignature.entitlements;
     if (originalEnt && typeof originalEnt === 'object') {
+      const origKeys = Object.keys(originalEnt as object);
+      d.info('entitlement diff (app asked for vs profile grants)', {
+        appAsked: origKeys,
+        profileGrants: Object.keys(main.entitlements),
+        notGranted: origKeys.filter((k) => !(k in main.entitlements)),
+        profileOnly: Object.keys(main.entitlements).filter((k) => !origKeys.includes(k)),
+        requestedRemovals: o.removeEntitlements ?? [],
+      });
+    } else d.info('the app carries no readable entitlements', { present: !!originalEnt });
+    if (originalEnt && typeof originalEnt === 'object') {
       const missing = Object.keys(originalEnt as object).filter((k) => !(k in main.entitlements) && !['get-task-allow', 'application-identifier', 'com.apple.developer.team-identifier', 'keychain-access-groups'].includes(k));
       if (missing.length) warn(`The app was built with entitlements the profile does not grant; related features may not work: ${missing.join(', ')}`);
     }
     if (isDict(info) && info.UISupportedDevices) warn('Info.plist restricts the app to specific device models (UISupportedDevices)');
+    d.info('validation passed', { finalId, bundleIdChanged: finalId !== report.app.originalBundleId, mainProfile: main.name, deviceInProfile: o.deviceUdid ? main.devices.map((x) => x.toLowerCase()).includes(o.deviceUdid.toLowerCase()) : 'not checked' });
     mark('validate');
     checkCancel();
 
+    const appexNow = findNestedBundles(appDir).bundles.filter((b) => b.rel.endsWith('.appex'));
+    for (const b of appexNow) {
+      const covering = profiles.find((p) => bundleIdMatches(p.bundlePattern, b.bundleId));
+      d.info('extension coverage', { path: b.rel, id: b.bundleId, covered: !!covering, by: covering?.name ?? null, willRemove: !covering && !!o.dropUncoveredExtensions });
+      if (!covering && !o.dropUncoveredExtensions) d.warn('extension is not covered by any profile and removal is off; iOS is likely to refuse the install', { path: b.rel, id: b.bundleId });
+    }
     if (o.dropUncoveredExtensions) {
-      for (const b of findNestedBundles(appDir).bundles) {
-        if (!b.rel.endsWith('.appex')) continue;
+      for (const b of appexNow) {
         if (profiles.some((p) => bundleIdMatches(p.bundlePattern, b.bundleId))) continue;
         fs.rmSync(b.dir, { recursive: true, force: true });
         warn(`Removed extension ${b.rel} (${b.bundleId}): no selected profile covers it, and iOS refuses to install an app with an uncovered extension`);
@@ -201,6 +279,7 @@ export async function runPipeline(input: PipelineInput, ev: PipelineEvents, isCa
       subjectCN: input.key.subjectCN,
       teamId: input.key.teamId,
     };
+    d.info('signing', { hash: o.hashMode ?? 'auto', profiles: profiles.length });
     report.signing = signBundle(appDir, {
       key,
       profiles,
@@ -211,7 +290,11 @@ export async function runPipeline(input: PipelineInput, ev: PipelineEvents, isCa
       shouldCancel: isCancelled,
     });
     for (const w of report.signing.warnings) warn(w);
-    for (const b of report.signing.bundles) for (const c of b.entitlementChanges) ev.log('info', `${b.path}: ${c}`);
+    for (const b of report.signing.bundles) {
+      for (const c of b.entitlementChanges) ev.log('info', `${b.path}: ${c}`);
+      d.info('bundle signed', { path: b.path || '(app)', id: b.bundleId, profile: b.profile, entitlementChanges: b.entitlementChanges });
+    }
+    d.info('signing finished', { binaries: report.signing.signedBinaries.length, bundles: report.signing.bundles.length, hashMode: report.signing.hashMode, warnings: report.signing.warnings.length });
     report.outcome.signed = true;
     mark('sign');
     checkCancel();
@@ -219,6 +302,8 @@ export async function runPipeline(input: PipelineInput, ev: PipelineEvents, isCa
     // ---------------------------------------------------------- verify
     ev.stage('verifying', 0.78, 'Verifying every signature');
     report.verification = verifyBundle(appDir);
+    d.info('verification result', { ok: report.verification.ok, errors: report.verification.errors.length, warnings: report.verification.warnings.length, binaries: report.verification.checkedBinaries, bundles: report.verification.checkedBundles, signerSha1: report.verification.signerSha1 });
+    for (const e of report.verification.errors.slice(0, 50)) d.error('verification error', { message: e });
     for (const w of report.verification.warnings) warn(w);
     if (!report.verification.ok) fail(`Signature verification failed: ${report.verification.errors.slice(0, 10).join('; ')}`);
     if (report.verification.signerSha1?.toUpperCase() !== input.key.sha1.toUpperCase()) fail('The app signature does not chain to the selected certificate');
@@ -238,14 +323,21 @@ export async function runPipeline(input: PipelineInput, ev: PipelineEvents, isCa
       fs.createReadStream(input.outPath).on('data', (d) => h.update(d)).on('end', () => resolve(h.digest('hex'))).on('error', reject);
     });
     report.output = { size, sha256 };
+    d.info('packaged', { bytes: size, sha256, path: path.basename(input.outPath) });
     report.outcome.packaged = true;
     mark('package');
     ev.stage('completed', 1, 'Signed, verified and packaged');
     return report;
   } catch (e) {
     fs.rmSync(`${input.outPath}.part`, { force: true });
-    if (e instanceof CancelledError || e instanceof PipelineError) throw e;
-    throw new PipelineError((e as Error).message, report);
+    if (e instanceof CancelledError) {
+      d.warn('pipeline cancelled', { totalMs: Date.now() - t0 });
+      throw e;
+    }
+    if (e instanceof PipelineError) throw e;
+    // The original error (with its stack) is logged here; the job only keeps the message.
+    d.error('unexpected error inside the pipeline', { totalMs: Date.now() - t0, signed: report.outcome.signed, err: errInfo(e) });
+    throw new PipelineError((e as Error).message, report, { cause: e });
   } finally {
     fs.rmSync(input.tempDir, { recursive: true, force: true });
   }

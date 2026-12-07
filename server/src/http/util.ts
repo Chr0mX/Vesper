@@ -3,6 +3,10 @@ import path from 'node:path';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { Actor } from '../audit.js';
 import { badRequest } from './errors.js';
+import { errInfo, logger, safeUrl } from '../diag.js';
+import { requestHost, requestIsHttps } from './origin.js';
+
+const flog = logger('http');
 
 export function clientIp(req: FastifyRequest): string {
   return req.ip;
@@ -45,8 +49,26 @@ export function contentDisposition(name: string, inline = false): string {
 
 /** Streams a file with Content-Length and single-range support (iOS installers and Safari use ranges). */
 export function sendFile(req: FastifyRequest, reply: FastifyReply, file: string, opts: { name?: string; type?: string; inline?: boolean; cache?: string } = {}) {
-  const st = fs.statSync(file);
+  let st: fs.Stats;
+  try {
+    st = fs.statSync(file);
+  } catch (e) {
+    flog.error('file to send cannot be read', { url: safeUrl(req.url), file: path.basename(file), err: errInfo(e) });
+    throw e;
+  }
   const size = st.size;
+  const started = Date.now();
+  const base = { method: req.method, url: safeUrl(req.url), file: path.basename(file), size, range: req.headers.range, ua: String(req.headers['user-agent'] ?? '').slice(0, 120), host: requestHost(req), https: requestIsHttps(req) };
+  const watch = (status: number, stream: fs.ReadStream, expected: number) => {
+    let sent = 0;
+    stream.on('data', (c) => (sent += c.length));
+    stream.on('error', (e) => flog.error('file stream failed', { ...base, status, sent, expected, ms: Date.now() - started, err: errInfo(e) }));
+    // The client closing early (iOS cancels and retries ranges, a proxy times out) is not an error to Node, so look at the byte count.
+    reply.raw.on('close', () => {
+      if (sent < expected || !reply.raw.writableFinished) flog.warn('client or proxy closed the connection before the file was fully sent', { ...base, status, sent, expected, ms: Date.now() - started });
+      else flog.info('file sent', { ...base, status, sent, ms: Date.now() - started });
+    });
+  };
   reply.header('Accept-Ranges', 'bytes');
   reply.header('Content-Type', opts.type ?? 'application/octet-stream');
   reply.header('Cache-Control', opts.cache ?? 'private, no-store');
@@ -60,16 +82,28 @@ export function sendFile(req: FastifyRequest, reply: FastifyReply, file: string,
     if (start < 0) start = 0;
     if (end >= size) end = size - 1;
     if (start > end || start >= size) {
+      flog.warn('unsatisfiable Range request (416)', { ...base, start, end });
       reply.code(416).header('Content-Range', `bytes */${size}`);
       return reply.send();
     }
     reply.code(206).header('Content-Range', `bytes ${start}-${end}/${size}`).header('Content-Length', String(end - start + 1));
-    if (req.method === 'HEAD') return reply.send();
-    return reply.send(fs.createReadStream(file, { start, end }));
+    if (req.method === 'HEAD') {
+      flog.info('HEAD answered', { ...base, status: 206 });
+      return reply.send();
+    }
+    const rs = fs.createReadStream(file, { start, end });
+    watch(206, rs, end - start + 1);
+    return reply.send(rs);
   }
+  if (range) flog.warn('Range header ignored (not a single bytes=a-b range); sending the whole file with 200', { ...base });
   reply.header('Content-Length', String(size));
-  if (req.method === 'HEAD') return reply.send();
-  return reply.send(fs.createReadStream(file));
+  if (req.method === 'HEAD') {
+    flog.info('HEAD answered', { ...base, status: 200 });
+    return reply.send();
+  }
+  const rs = fs.createReadStream(file);
+  watch(200, rs, size);
+  return reply.send(rs);
 }
 
 export const MIME: Record<string, string> = {

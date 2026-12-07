@@ -5,6 +5,9 @@ import xzModule from 'xz-decompress';
 // CommonJS package: the class is a property of the default export under Node's ESM loader.
 const { XzReadableStream } = xzModule as unknown as { XzReadableStream: typeof import('xz-decompress').XzReadableStream };
 import { safeRelativePath } from '../archive/zip.js';
+import { errInfo, logger } from '../diag.js';
+
+const log = logger('tweaks');
 
 export class PackageError extends Error {}
 
@@ -148,6 +151,7 @@ export async function decompressMember(name: string, data: Buffer, max: number):
     try {
       return zlib.gunzipSync(data, { maxOutputLength: max });
     } catch (e) {
+      log.warn('gzip member could not be decompressed', { member: name, inBytes: data.length, err: errInfo(e) });
       throw new PackageError(`${name}: ${(e as Error).message}`);
     }
   }
@@ -156,6 +160,7 @@ export async function decompressMember(name: string, data: Buffer, max: number):
       return await collect(new XzReadableStream(new Blob([data]).stream()) as unknown as ReadableStream<Uint8Array>, max);
     } catch (e) {
       if (e instanceof PackageError) throw e;
+      log.warn('xz member could not be decompressed', { member: name, inBytes: data.length, err: errInfo(e) });
       throw new PackageError(`${name}: ${(e as Error).message}`);
     }
   }
@@ -171,9 +176,13 @@ export async function decompressMember(name: string, data: Buffer, max: number):
     try {
       for (let i = 0; i < data.length && !err; i += 1 << 16) d.push(data.subarray(i, i + (1 << 16)), i + (1 << 16) >= data.length);
     } catch (e) {
+      log.warn('zstd member could not be decompressed', { member: name, inBytes: data.length, err: errInfo(e) });
       throw new PackageError(`${name}: ${(e as Error).message}`);
     }
-    if (err) throw err;
+    if (err) {
+      log.warn('zstd member exceeds the size limit', { member: name, limitMB: Math.round(max / 1048576) });
+      throw err;
+    }
     return Buffer.concat(chunks);
   }
   if (name.endsWith('.bz2') || name.endsWith('.lzma')) throw new PackageError(`${name}: ${name.split('.').pop()} compression is not supported`);

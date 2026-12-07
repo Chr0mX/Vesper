@@ -10,6 +10,9 @@ import { body, children, oidToString, raw, readTlv } from '../util/der.js';
 import { isDict, parsePlistDict, type PlistDict } from '../util/plist.js';
 import { findNestedBundles, listFiles, readBundleInfo } from './signer.js';
 import { parseProfile, bundleIdMatches, type ProvisioningProfile } from './profile.js';
+import { errInfo, logger } from '../diag.js';
+
+const log = logger('signing');
 
 export interface SliceReport {
   arch: string;
@@ -89,6 +92,7 @@ export function verifyCodeSignCms(cms: Buffer, content: Buffer, truncatedCdHashe
     }
     return { errors, signerCert };
   } catch (e) {
+    log.warn('verify: the CMS signature could not be parsed', { err: errInfo(e) });
     return { errors: [`CMS could not be parsed: ${(e as Error).message}`], signerCert: null };
   }
 }
@@ -110,6 +114,7 @@ export function verifyMachO(file: Buffer, expect: MachOExpectations = {}): MachO
   try {
     layout = readMachOLayout(file);
   } catch (e) {
+    log.warn('verify: the Mach-O layout could not be read', { file: Buffer.isBuffer(file) ? '(buffer)' : String(file).split(/[\\/]/).slice(-3).join('/'), err: errInfo(e) });
     return { ok: false, errors: [(e as Error).message], slices };
   }
   for (const s of layout.slices) {
@@ -128,6 +133,7 @@ export function verifyMachO(file: Buffer, expect: MachOExpectations = {}): MachO
     try {
       sig = parseSuperBlob(a.buf.subarray(dataoff, dataoff + datasize));
     } catch (e) {
+      log.warn('verify: the code signature blob is malformed', { where: pfx.trim(), err: errInfo(e).message });
       errors.push(`${pfx}${(e as Error).message}`);
       continue;
     }
@@ -213,7 +219,8 @@ export function entitlementProblems(signedXml: string, profile: ProvisioningProf
   let signed: PlistDict;
   try {
     signed = parsePlistDict(signedXml);
-  } catch {
+  } catch (e) {
+    log.warn('verify: the embedded entitlements are not a valid plist', { err: errInfo(e).message });
     return ['the embedded entitlements are not a valid plist'];
   }
   for (const [k, v] of Object.entries(signed)) {
@@ -249,6 +256,7 @@ function checkCodeResources(dir: string, executable: string, cr: Buffer, errors:
   try {
     doc = parsePlistDict(cr);
   } catch (e) {
+    log.warn('verify: CodeResources is not a valid plist', { label, err: errInfo(e).message });
     errors.push(`${label}: CodeResources is not a valid plist`);
     return;
   }
@@ -321,6 +329,7 @@ export function verifyBundle(appDir: string): BundleVerifyReport {
           for (const p of entitlementProblems(slice.entitlementsXml!, prof)) (own || b.isRoot ? errors : warnings).push(`${label}: ${p}`);
         }
       } catch (e) {
+        log.warn('verify: embedded.mobileprovision cannot be read', { label, err: errInfo(e) });
         errors.push(`${label}: embedded.mobileprovision cannot be read (${(e as Error).message})`);
       }
     } else errors.push('app: embedded.mobileprovision is missing');

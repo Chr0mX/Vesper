@@ -2,6 +2,9 @@ import path from 'node:path';
 import { ArchO, isMachOMagic, readMachOLayout, MH_DYLIB, MH_BUNDLE } from '../signing/macho.js';
 import { parseDeb, PackageError, type ParsedDeb, type TarEntry, type TarLimits } from './deb.js';
 import { parsePlistDict, isDict } from '../util/plist.js';
+import { errInfo, logger } from '../diag.js';
+
+const log = logger('tweaks');
 
 /** Library names that a bundled hooking runtime (Substrate API) can stand in for. */
 export const HOOKING_LIBS = new Set(['CydiaSubstrate', 'libsubstrate.dylib', 'libsubstitute.dylib', 'libhooker.dylib', 'libellekit.dylib', 'libblackjack.dylib']);
@@ -109,7 +112,8 @@ function parseFilter(data: Buffer | null): MachOComponent['filter'] {
     const f = isDict(p.Filter) ? p.Filter : {};
     const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
     return { bundles: list(f.Bundles), executables: list(f.Executables), classes: list(f.Classes) };
-  } catch {
+  } catch (e) {
+    log.warn('a tweak .plist filter could not be parsed; the tweak will be injected without a filter', { err: errInfo(e).message });
     return null;
   }
 }
@@ -161,6 +165,7 @@ export async function analyzeDeb(buf: Buffer, limits: TarLimits): Promise<{ anal
         else if (p.startsWith('Library/PreferenceBundles/')) ignored.push({ path: p, reason: 'Settings preference bundle (the Settings app is not part of the IPA)' });
         else components.push(comp);
       } catch (err) {
+        log.warn('tweak file is not a readable Mach-O', { path: p, err: errInfo(err) });
         problems.push(`${p}: not a readable Mach-O (${(err as Error).message})`);
       }
     } else if (p.startsWith('Library/PreferenceLoader/') || p.startsWith('Library/PreferenceBundles/')) {

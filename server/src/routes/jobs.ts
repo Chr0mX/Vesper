@@ -10,6 +10,10 @@ import { randomToken, sha256Hex } from '../security/passwords.js';
 import type { JobOptions } from '../jobs/pipeline.js';
 import type { CustomizeOptions } from '../ipa/customize.js';
 import { now } from '../db.js';
+import { logger, safeUrl } from '../diag.js';
+import { requestContext } from '../http/origin.js';
+
+const olog = logger('ota');
 
 const HASH_MODES = ['auto', 'sha256', 'dual'];
 
@@ -80,8 +84,13 @@ function parseOptions(v: unknown): Omit<JobOptions, 'profileIds'> {
  */
 export function publicOrigin(ctx: AppContext, req: FastifyRequest): string | null {
   const host = requestHost(req);
-  if (host && requestIsHttps(req)) return `https://${host}`;
-  if (ctx.cfg.server.publicBaseUrl) return ctx.cfg.server.publicBaseUrl.replace(/\/$/, '');
+  const https = requestIsHttps(req);
+  if (host && https) return `https://${host}`;
+  const configured = ctx.cfg.server.publicBaseUrl;
+  // Falling back means the request did not look like HTTPS to the server: usually a proxy that terminates TLS
+  // without sending X-Forwarded-Proto, or a proxy address missing from server.trustedProxies.
+  olog.warn('public origin: the request does not look like HTTPS on a valid host', { host, https, usingPublicBaseUrl: !!configured, publicBaseUrl: safeUrl(configured), ...requestContext(req) });
+  if (configured) return configured.replace(/\/$/, '');
   return null;
 }
 
@@ -149,13 +158,17 @@ export function registerJobRoutes(app: FastifyInstance, ctx: AppContext) {
     const id = idParam(params(req).id);
     ctx.jobs.outputFile(user, id);
     const origin = publicOrigin(ctx, req);
-    if (!origin) throw conflict('Installing on a device needs HTTPS with a certificate the device trusts. Turn on HTTPS (local CA or certificate files) in the server configuration.');
+    if (!origin) {
+      olog.error('install link refused: no HTTPS origin and no publicBaseUrl configured', { job: id, ...requestContext(req) });
+      throw conflict('Installing on a device needs HTTPS with a certificate the device trusts. Turn on HTTPS (local CA or certificate files) in the server configuration.');
+    }
     const token = randomToken(32);
     const minutes = getSettings(ctx.db).installLinkMinutes;
     const expiresAt = now() + minutes * 60_000;
     ctx.db.run('INSERT INTO install_tokens (token_hash, job_id, user_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?)', sha256Hex(token), id, user.id, now(), expiresAt);
     audit(ctx.db, actorOf(req), 'job.install_link', { type: 'job', id }, { minutes });
     const manifestUrl = `${origin}/install/${token}/manifest.plist`;
+    olog.info('install link created', { job: id, user: user.id, minutes, origin, manifestUrl: safeUrl(manifestUrl), itmsUrl: safeUrl(`itms-services://?action=download-manifest&url=${encodeURIComponent(manifestUrl)}`), originSource: origin.startsWith('https://') && requestHost(req) && origin === `https://${requestHost(req)}` ? 'request host' : 'publicBaseUrl', ...requestContext(req) });
     return { itmsUrl: `itms-services://?action=download-manifest&url=${encodeURIComponent(manifestUrl)}`, manifestUrl, expiresAt };
   });
 

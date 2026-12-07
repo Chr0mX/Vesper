@@ -1,6 +1,9 @@
 import crypto from 'node:crypto';
 import { isDict, parsePlistDict, plistToJson, type PlistDict, type PlistValue } from '../util/plist.js';
 import { body, children, readTlv } from '../util/der.js';
+import { errInfo, logger } from '../diag.js';
+
+const log = logger('signing');
 
 export interface ProvisioningProfile {
   raw: Buffer;
@@ -36,8 +39,8 @@ export function extractProfilePlist(data: Buffer): Buffer {
     const oct = children(data, explicit)[0];
     if (oct.tag === 0x04) return Buffer.from(body(data, oct));
     if (oct.tag === 0x24) return Buffer.concat(children(data, oct).map((c) => body(data, c)));
-  } catch {
-    // fall back to scanning
+  } catch (e) {
+    log.warn('the profile CMS wrapper could not be parsed; falling back to scanning for the plist', { err: errInfo(e).message });
   }
   const text = data.toString('latin1');
   const start = text.indexOf('<?xml');

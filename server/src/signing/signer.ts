@@ -10,6 +10,9 @@ import {
 import { buildCodeSignCms, cdHashesPlist } from './cms.js';
 import { buildXmlPlist, isDict, parsePlistDict, PlistReal, sortedDict, type PlistDict, type PlistValue } from '../util/plist.js';
 import { bundleIdMatches, type ProvisioningProfile } from './profile.js';
+import { errInfo, logger } from '../diag.js';
+
+const log = logger('signing');
 
 export const EMPTY_ENTITLEMENTS =
   '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n<dict/>\n</plist>\n';
@@ -280,7 +283,8 @@ function minOsOf(appDir: string, exe: string): string | null {
   if (typeof info.MinimumOSVersion === 'string') return info.MinimumOSVersion;
   try {
     return parseSlices(fs.readFileSync(path.join(appDir, exe)))[0].minOS;
-  } catch {
+  } catch (e) {
+    log.warn('the minimum OS version could not be read from the main binary', { exe, err: errInfo(e).message });
     return null;
   }
 }
@@ -348,8 +352,8 @@ export function signBundle(appDir: string, o: BundleSignOptions): BundleSignRepo
       try {
         const d = parsePlistDict(embedded);
         if (typeof d.CFBundleIdentifier === 'string' && d.CFBundleIdentifier) identifier = d.CFBundleIdentifier;
-      } catch {
-        /* keep file name */
+      } catch (e) {
+        log.warn('the Info.plist embedded in the binary could not be parsed; the signing identifier falls back to the file name', { file: rel, err: errInfo(e).message });
       }
     }
     const isExec = slices.some((s) => s.isExecutable);

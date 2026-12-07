@@ -1,4 +1,7 @@
 import zlib from 'node:zlib';
+import { errInfo, logger } from '../diag.js';
+
+const log = logger('ipa');
 
 const SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -128,7 +131,8 @@ export function pngSize(buf: Buffer): { width: number; height: number } | null {
   try {
     const ihdr = readChunks(buf).find((c) => c.type === 'IHDR');
     return ihdr ? { width: ihdr.data.readUInt32BE(0), height: ihdr.data.readUInt32BE(4) } : null;
-  } catch {
+  } catch (e) {
+    log.debug('PNG header could not be read', { err: errInfo(e).message });
     return null;
   }
 }

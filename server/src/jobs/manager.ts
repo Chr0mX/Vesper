@@ -10,6 +10,7 @@ import { badRequest, conflict, forbidden, notFound } from '../http/errors.js';
 import { hasPerm, loadUser, type SessionUser } from '../auth.js';
 import { audit } from '../audit.js';
 import { validateCustomization } from '../ipa/customize.js';
+import { errInfo, logger } from '../diag.js';
 import { FINAL_STAGES, type JobOptions, type JobReport, type JobStage, type PipelineInput } from './pipeline.js';
 
 export interface CreateJobInput {
@@ -20,8 +21,13 @@ export interface CreateJobInput {
   iconUploadId?: string;
 }
 
+const log = logger('jobs');
+
 interface Running {
   worker: Worker;
+  startedAt: number;
+  stage: string;
+  heartbeat: NodeJS.Timeout;
   cancelFlag: Int32Array;
   timer: NodeJS.Timeout;
   userId: number;
@@ -64,6 +70,7 @@ const SELECT = 'SELECT j.*, u.username, i.label AS ipa_label FROM jobs j JOIN us
 export class JobManager extends EventEmitter {
   private running = new Map<number, Running>();
   private ticking = false;
+  private stopping = false;
   private interval: NodeJS.Timeout | null = null;
 
   constructor(private ctx: AppContext) {
@@ -81,7 +88,9 @@ export class JobManager extends EventEmitter {
     for (const j of interrupted) {
       this.ctx.db.run("UPDATE jobs SET status = 'failed', stage = NULL, error = ?, finished_at = ? WHERE id = ?", 'The server stopped while this job was running. Retry the job to run it again.', now(), j.id);
       this.event(j.id, 'error', 'Interrupted by a server restart');
+      log.warn('a job was interrupted by a server restart and marked failed', { job: j.id, user: j.user_id });
     }
+    log.info('job queue started', { interrupted: interrupted.length, concurrency: this.ctx.cfg.limits.jobConcurrency, timeoutMin: this.ctx.cfg.limits.jobTimeoutMinutes });
     this.ctx.db.run("UPDATE jobs SET status = 'cancelled', finished_at = ? WHERE status = 'queued' AND cancel_requested = 1", now());
     fs.mkdirSync(this.assetsDir, { recursive: true });
     this.interval = setInterval(() => void this.tick(), 2000);
@@ -89,11 +98,14 @@ export class JobManager extends EventEmitter {
   }
 
   async stop() {
+    this.stopping = true;
     if (this.interval) clearInterval(this.interval);
     for (const [id, r] of this.running) {
+      log.warn('shutting down with a job still running; it is marked failed', { job: id, stage: r.stage, elapsedMs: Date.now() - r.startedAt });
       Atomics.store(r.cancelFlag, 0, 1);
-      await r.worker.terminate();
+      await r.worker.terminate().catch((e) => log.error('terminating a worker during shutdown failed', { job: id, err: errInfo(e) }));
       clearTimeout(r.timer);
+      clearInterval(r.heartbeat);
       this.ctx.db.run("UPDATE jobs SET status = 'failed', error = ?, finished_at = ? WHERE id = ?", 'The server was shut down while this job was running', now(), id);
     }
     this.running.clear();
@@ -232,11 +244,15 @@ export class JobManager extends EventEmitter {
       Atomics.store(run.cancelFlag, 0, 1);
       // A stage that does not reach a cancellation point within 15 s is stopped hard.
       setTimeout(() => {
-        if (this.running.get(id) === run) void this.finish(id, 'cancelled', { error: 'Cancelled' }, true);
+        if (this.running.get(id) === run) {
+          log.warn('the stage did not reach a cancellation point within 15 s; stopping the worker', { job: id, stage: run.stage });
+          this.safeFinish(id, 'cancelled', { error: 'Cancelled' }, true);
+        }
       }, 15000).unref();
     } else {
       this.ctx.db.run("UPDATE jobs SET status = 'cancelled', finished_at = ? WHERE id = ?", now(), id);
     }
+    log.warn('cancellation requested', { job: id, by: user.id, running: !!run, stage: run?.stage });
     this.event(id, 'warn', `Cancellation requested by ${user.username}`);
     this.publish(id);
   }
@@ -248,6 +264,7 @@ export class JobManager extends EventEmitter {
       "UPDATE jobs SET status = 'queued', stage = NULL, progress = 0, error = NULL, report = '{}', cancel_requested = 0, started_at = NULL, finished_at = NULL WHERE id = ?",
       id,
     );
+    log.info('job retried', { job: id, by: user.id, previous: r.status });
     this.event(id, 'info', `Retried by ${user.username}`);
     audit(this.ctx.db, { id: user.id, username: user.username }, 'job.retry', { type: 'job', id });
     this.publish(id);
@@ -291,9 +308,15 @@ export class JobManager extends EventEmitter {
           const max = u?.maxConcurrentJobs ?? settings.defaultMaxConcurrentJobs;
           return (perUser.get(j.user_id) ?? 0) < Math.max(1, max);
         });
-        if (!next) break;
+        if (!next) {
+          if (queued.length) log.info('queued jobs are waiting for a free slot for their owner', { queued: queued.length, running: this.running.size, limit });
+          break;
+        }
+        log.info('dequeued job', { job: next.id, user: next.user_id, queued: queued.length, running: this.running.size, limit });
         await this.launch(next.id);
       }
+    } catch (e) {
+      log.error('the job scheduler failed; it will retry on the next tick', { err: errInfo(e) });
     } finally {
       this.ticking = false;
     }
@@ -305,7 +328,12 @@ export class JobManager extends EventEmitter {
     this.ctx.db.run("UPDATE jobs SET status = 'preparing', stage = 'Checking credentials', progress = 0.01, started_at = ?, attempts = attempts + 1 WHERE id = ?", now(), id);
     this.publish(id);
     const user = loadUser(this.ctx.db, job.user_id);
-    const failNow = (msg: string) => this.finish(id, 'failed', { error: msg });
+    const jl = log.with({ job: id });
+    jl.info('launching job', { user: job.user_id, ipa: job.ipa_id, certificate: job.certificate_id, profiles: options.profileIds, attempt: (job.attempts ?? 0) + 1, tweaks: options.tweakIds?.length ?? 0, dropUncoveredExtensions: !!options.dropUncoveredExtensions });
+    const failNow = (msg: string, cause?: unknown) => {
+      jl.warn('job failed before the worker started', { reason: msg, ...(cause ? { err: errInfo(cause) } : {}) });
+      return this.finish(id, 'failed', { error: msg });
+    };
     try {
       if (!user) return failNow('The job owner no longer exists or is disabled');
       // Access is re-checked at run time: assignments may have been revoked while the job was queued.
@@ -316,6 +344,7 @@ export class JobManager extends EventEmitter {
       if (!ipa) return failNow('The IPA was deleted');
 
       const rev = await cred.checkRevocation(job.certificate_id);
+      jl.info('revocation check', { status: rev.status, detail: rev.detail });
       if (rev.status === 'revoked') return failNow(`The certificate is revoked (${rev.detail})`);
       if (rev.status === 'unknown') {
         if (getSettings(this.ctx.db).blockUnknownRevocation) return failNow(`The certificate's revocation status could not be confirmed (${rev.detail})`);
@@ -355,10 +384,11 @@ export class JobManager extends EventEmitter {
         limits: { maxEntries: this.ctx.cfg.limits.maxArchiveEntries, maxTotalBytes: this.ctx.cfg.limits.maxExtractedMB * 1048576 },
       };
       fs.rmSync(outDir, { recursive: true, force: true });
+      jl.info('inputs ready, starting worker', { ipaBytes: ipa.size, profiles: input.profiles.length, tweaks: tweaks.length, runtime: rt?.name ?? null, outName });
       this.spawn(id, user.id, input, outName);
       audit(this.ctx.db, { id: user.id, username: user.username }, 'certificate.use', { type: 'certificate', id: job.certificate_id }, { job: id });
     } catch (e) {
-      return failNow((e as Error).message);
+      return failNow((e as Error).message, e);
     }
   }
 
@@ -372,27 +402,64 @@ export class JobManager extends EventEmitter {
     const cancelFlag = new Int32Array(cancelBuf);
     const worker = new Worker(this.workerUrl(), { workerData: { input, cancelFlag: cancelBuf }, resourceLimits: { maxOldGenerationSizeMb: 4096 } });
     const timeoutMs = this.ctx.cfg.limits.jobTimeoutMinutes * 60000;
-    const timer = setTimeout(() => void this.finish(id, 'failed', { error: `The job exceeded the ${this.ctx.cfg.limits.jobTimeoutMinutes}-minute time limit` }, true), timeoutMs);
-    this.running.set(id, { worker, cancelFlag, timer, userId });
+    const timer = setTimeout(() => {
+      log.error('job exceeded its time limit', { job: id, limitMin: this.ctx.cfg.limits.jobTimeoutMinutes, stage: this.running.get(id)?.stage });
+      this.safeFinish(id, 'failed', { error: `The job exceeded the ${this.ctx.cfg.limits.jobTimeoutMinutes}-minute time limit` }, true);
+    }, timeoutMs);
+    const sl = log.with({ job: id });
+    const startedAt = Date.now();
+    const heartbeat = setInterval(() => {
+      const r = this.running.get(id);
+      if (r) sl.info('heartbeat: job still running', { stage: r.stage, elapsedMs: Date.now() - r.startedAt, rssMB: Math.round(process.memoryUsage().rss / 1048576), running: this.running.size });
+    }, 30_000);
+    heartbeat.unref();
+    this.running.set(id, { worker, cancelFlag, timer, userId, startedAt, stage: 'preparing', heartbeat });
+    sl.info('worker spawned', { thread: worker.threadId, timeoutMin: this.ctx.cfg.limits.jobTimeoutMinutes });
     let lastWrite = 0;
     worker.on('message', (m: { t: string; stage?: string; progress?: number; message?: string; level?: 'info' | 'warn' | 'error'; report?: JobReport | null }) => {
       if (m.t === 'stage') {
         const status = m.stage === 'completed' ? 'packaging' : m.stage;
+        const run = this.running.get(id);
+        if (run && run.stage !== (m.stage ?? '')) {
+          sl.info(`stage ${run.stage} -> ${m.stage}`, { elapsedMs: Date.now() - startedAt, progress: m.progress, detail: m.message });
+          run.stage = m.stage ?? run.stage;
+        }
         const t = Date.now();
         if (t - lastWrite > 400 || status !== this.ctx.db.get('SELECT status FROM jobs WHERE id = ?', id)?.status) {
           lastWrite = t;
           this.ctx.db.run('UPDATE jobs SET status = ?, stage = ?, progress = ? WHERE id = ?', status ?? 'preparing', m.message ?? null, m.progress ?? 0, id);
           this.publish(id);
         }
-      } else if (m.t === 'log') this.event(id, m.level ?? 'info', m.message ?? '');
-      else if (m.t === 'done') void this.finish(id, 'completed', { report: m.report!, outPath: input.outPath, outName });
-      else if (m.t === 'cancelled') void this.finish(id, 'cancelled', { error: 'Cancelled' });
-      else if (m.t === 'error') void this.finish(id, 'failed', { error: m.message ?? 'Unknown error', report: m.report ?? undefined });
+      } else if (m.t === 'log') {
+        if (m.level === 'warn' || m.level === 'error') sl.warn('job event', { level: m.level, message: m.message });
+        this.event(id, m.level ?? 'info', m.message ?? '');
+      }
+      else if (m.t === 'done') this.safeFinish(id, 'completed', { report: m.report!, outPath: input.outPath, outName });
+      else if (m.t === 'cancelled') this.safeFinish(id, 'cancelled', { error: 'Cancelled' });
+      else if (m.t === 'error') this.safeFinish(id, 'failed', { error: m.message ?? 'Unknown error', report: m.report ?? undefined });
+      else sl.warn('worker sent a message of an unknown type', { type: m.t });
     });
-    worker.on('error', (e) => void this.finish(id, 'failed', { error: `Worker crashed: ${e.message}` }));
+    worker.on('messageerror', (e) => sl.error('a worker message could not be deserialised', { err: errInfo(e) }));
+    worker.on('online', () => sl.debug('worker online', { elapsedMs: Date.now() - startedAt }));
+    worker.on('error', (e) => {
+      sl.error('worker crashed', { elapsedMs: Date.now() - startedAt, stage: this.running.get(id)?.stage, err: errInfo(e) });
+      this.safeFinish(id, 'failed', { error: `Worker crashed: ${e.message}` });
+    });
     worker.on('exit', (code) => {
-      if (this.running.get(id)?.worker === worker) void this.finish(id, 'failed', { error: `Worker exited unexpectedly (code ${code})` });
+      const still = this.running.get(id)?.worker === worker;
+      const f = { code, elapsedMs: Date.now() - startedAt, stage: this.running.get(id)?.stage, rssMB: Math.round(process.memoryUsage().rss / 1048576) };
+      if (still && this.stopping) sl.info('worker stopped for shutdown', f);
+      else if (still) {
+        // Exit code 1 with a memory limit of 4 GB usually means the worker ran out of memory (large IPA, many tweaks).
+        sl.error('worker exited before reporting a result', { ...f, hint: code === 1 ? 'possible out-of-memory (limit 4096 MB) or a hard crash' : undefined });
+        this.safeFinish(id, 'failed', { error: `Worker exited unexpectedly (code ${code})` });
+      } else sl.info('worker exited after the job was finished', f);
     });
+  }
+
+  /** finish() without a floating promise: a failure while recording the result is logged, not lost. */
+  private safeFinish(id: number, status: 'completed' | 'failed' | 'cancelled', r: { error?: string; report?: JobReport; outPath?: string; outName?: string }, terminate = false) {
+    this.finish(id, status, r, terminate).catch((e) => log.error('recording the job result failed', { job: id, status, err: errInfo(e) }));
   }
 
   private async finish(id: number, status: 'completed' | 'failed' | 'cancelled', r: { error?: string; report?: JobReport; outPath?: string; outName?: string }, terminate = false) {
@@ -400,11 +467,27 @@ export class JobManager extends EventEmitter {
     if (run) {
       this.running.delete(id);
       clearTimeout(run.timer);
-      if (terminate) await run.worker.terminate().catch(() => undefined);
+      clearInterval(run.heartbeat);
+      if (terminate) {
+        log.warn('terminating the worker', { job: id, stage: run.stage, elapsedMs: Date.now() - run.startedAt });
+        await run.worker.terminate().catch((e) => log.error('terminating the worker failed', { job: id, err: errInfo(e) }));
+      }
       fs.rmSync(path.join(this.ctx.cfg.paths.temp, `job-${id}`), { recursive: true, force: true });
     }
     const job = this.ctx.db.get('SELECT * FROM jobs WHERE id = ?', id);
-    if (!job || FINAL_STAGES.includes(job.status)) return;
+    if (!job) {
+      log.warn('a result arrived for a job that no longer exists', { job: id, status });
+      return;
+    }
+    if (FINAL_STAGES.includes(job.status)) {
+      log.warn('a late result was ignored because the job is already final', { job: id, finalStatus: job.status, ignored: status, error: r.error });
+      return;
+    }
+    const jl = log.with({ job: id });
+    const elapsedMs = job.started_at ? Date.now() - job.started_at : undefined;
+    if (status === 'completed') jl.info('job completed', { elapsedMs, timings: r.report?.timings, outputBytes: r.report?.output?.size, outputSha256: r.report?.output?.sha256, warnings: r.report?.warnings.length ?? 0, verified: r.report?.outcome.verified });
+    else if (status === 'cancelled') jl.warn('job cancelled', { elapsedMs });
+    else jl.error('job failed', { elapsedMs, error: r.error, timings: r.report?.timings, signed: r.report?.outcome.signed, verified: r.report?.outcome.verified, warnings: r.report?.warnings.length ?? 0 });
     const warnings = [...new Set([...(JSON.parse(job.warnings) as string[]), ...(r.report?.warnings ?? [])])];
     if (status === 'completed' && r.outPath && r.report?.output) {
       this.ctx.db.run(
