@@ -11,6 +11,7 @@ import { certStatus, profileStatus } from './Credentials';
 import { IpaUploader } from './Ipas';
 
 const LAST_KEY = 'vesper.quicksign.lastDevice';
+const BUNDLE_ID_PATTERN = '[A-Za-z0-9\\-]+(\\.[A-Za-z0-9\\-]+)+';
 
 function usableCert(c: Certificate) {
   return c.hasPrivateKey && !c.expired && c.revocation.status !== 'revoked';
@@ -55,6 +56,7 @@ export function QuickSign() {
   const [profileId, setProfileId] = useState<number | null>(null);
   const [extraProfiles, setExtraProfiles] = useState<number[]>([]);
   const [pair, setPair] = useState<PairCheck | null>(null);
+  const [customBundleId, setCustomBundleId] = useState('');
 
   useEffect(() => {
     if (accountId === null && usable.length) setAccountId(usable[0].id);
@@ -86,7 +88,10 @@ export function QuickSign() {
   }, [ipas.data, ipaId]);
 
   const ipa = ipas.data?.find((i) => i.id === ipaId);
-  const targetBundle = ipa?.bundleId ?? '';
+  const targetBundle = identity === 'files' ? customBundleId.trim() || ipa?.bundleId || '' : ipa?.bundleId ?? '';
+  useEffect(() => {
+    setCustomBundleId('');
+  }, [ipaId]);
 
   // Own-certificate mode: default certificate, then the best-matching profile, mirroring the full Sign page.
   useEffect(() => {
@@ -144,12 +149,16 @@ export function QuickSign() {
       const options = { dropUncoveredExtensions: true, hashMode: dual ? 'dual' : 'auto' } as const;
       if (identity === 'files') {
         if (!certId || !profileId) return;
+        const changedId = customBundleId.trim() && customBundleId.trim() !== ipa.bundleId;
         setStep('Starting the signing job…');
         const out = await post<{ jobIds: number[] }>('/api/jobs', {
           ipaIds: [ipa.id],
           certificateId: certId,
           profileIds: [profileId, ...extraProfiles],
-          options,
+          options: {
+            ...options,
+            ...(changedId ? { customize: { bundleId: customBundleId.trim(), updateNestedIds: true } } : {}),
+          },
         });
         toast('Signing started');
         navigate(`/jobs/${out.jobIds[0]}`);
@@ -298,6 +307,9 @@ export function QuickSign() {
             <Async value={certs} empty={(l) => (l.length ? null : <Empty title="No certificate available" action={<LinkButton to="/certificates">Certificates</LinkButton>}>Upload one, sign in with an Apple ID to create one, or import one from GitHub or a .zip bundle.</Empty>)}>
               {(list) => (
                 <>
+                  <Field label="Bundle ID" help="Must exactly match the profile's App ID unless the profile is a wildcard (ending in *). Leave it to use the app's own bundle ID.">
+                    {(p) => <input className="input" {...p} maxLength={155} pattern={BUNDLE_ID_PATTERN} autoCapitalize="off" spellCheck={false} placeholder={ipa?.bundleId ?? ''} value={customBundleId} onChange={(e) => setCustomBundleId(e.target.value)} />}
+                  </Field>
                   <Field label="Certificate">
                     {(p) => (
                       <select className="input" {...p} value={certId ?? ''} onChange={(e) => setCertId(Number(e.target.value))}>
