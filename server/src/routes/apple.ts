@@ -69,6 +69,11 @@ export function registerAppleRoutes(app: FastifyInstance, ctx: AppContext) {
     return apple.registerDevice(user, id, str(b.name, 'Device name', { optional: true, max: 50 }), str(b.udid, 'UDID', { max: 40 }));
   });
 
+  app.delete('/api/apple/accounts/:id/devices/:deviceId', async (req) => {
+    const { user, id } = acct(req);
+    return apple.removeDevice(user, id, str(params(req).deviceId, 'deviceId', { max: 40, pattern: /^[A-Za-z0-9]+$/ }));
+  });
+
   app.get('/api/apple/accounts/:id/app-ids', async (req) => {
     const { user, id } = acct(req);
     return apple.appIds(user, id);

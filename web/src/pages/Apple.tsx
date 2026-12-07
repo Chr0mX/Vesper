@@ -5,7 +5,6 @@ import { useAction, useApi, useDocumentTitle } from '../lib/hooks';
 import { Link, navigate, useParams } from '../lib/router';
 import type { AnisetteUserStatus, AppleAccount, AppleAppId, AppleCertificate, AppleDevice, AppleLoginResult, AppleTeam } from '../lib/types';
 import { Icon } from '../components/Icon';
-import { useHiddenDevices } from '../lib/hiddenDevices';
 import { UdidCapture } from '../components/UdidCapture';
 import {
   Async,
@@ -245,7 +244,6 @@ export function AppleAccountPage() {
   const [deviceName, setDeviceName] = useState('');
   const [udid, setUdid] = useState('');
   const [forgetDevice, setForgetDevice] = useState(false);
-  const hiddenDevices = useHiddenDevices();
   const act = useAction();
   const confirm = useConfirm();
   const toast = useToast();
@@ -427,17 +425,10 @@ export function AppleAccountPage() {
                         </Button>
                       </div>
                     </form>
-                    {hiddenDevices.count ? (
-                      <div>
-                        <Button size="sm" variant="ghost" onClick={hiddenDevices.restoreAll}>
-                          Restore {hiddenDevices.count} removed iPhone{hiddenDevices.count === 1 ? '' : 's'}
-                        </Button>
-                      </div>
-                    ) : null}
                     <Async value={devices} empty={(l) => (l.length ? null : <Empty title="No devices registered" />)}>
                       {(list) => (
                         <ul className="list">
-                          {list.filter((d) => !hiddenDevices.isHidden(d.udid)).map((d) => (
+                          {list.map((d) => (
                             <li key={d.id} className="row">
                               <div className="row-main">
                                 <span className="row-title">{d.name}</span>
@@ -451,9 +442,14 @@ export function AppleAccountPage() {
                                   icon="trash"
                                   aria-label={`Remove ${d.name}`}
                                   onClick={async () => {
-                                    if (!(await confirm({ title: `Remove ${d.name}?`, body: 'It disappears from Vesper, including the Quick sign list. Apple has no way to delete a device from here, so it stays registered with the Apple ID and still counts toward its device limit.', confirm: 'Remove', danger: true }))) return;
-                                    hiddenDevices.toggle(d.udid);
-                                    toast('Removed from Vesper');
+                                    if (!(await confirm({ title: `Remove ${d.name}?`, body: 'The device is deleted from this Apple ID at Apple. Profiles made earlier keep listing it until you make new ones. Apple may refuse to delete a device on some accounts; the reason is shown if so.', confirm: 'Remove', danger: true }))) return;
+                                    try {
+                                      await del(`/api/apple/accounts/${account.id}/devices/${d.id}`);
+                                      toast('Device removed');
+                                      devices.reload();
+                                    } catch (e) {
+                                      toast(errorMessage(e), 'danger');
+                                    }
                                   }}
                                 />
                               </div>

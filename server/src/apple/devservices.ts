@@ -228,6 +228,11 @@ export async function addDevice(s: DevSession, teamId: string, name: string, udi
   return { id: str(x.deviceId) ?? '', name: str(x.name) ?? name, udid: str(x.deviceNumber) ?? udid, deviceClass: str(x.deviceClass) ?? 'iphone' };
 }
 
+/** Removes a device from the team. The action and its deviceId parameter are the ones SideStore's build contains; Apple may refuse for some accounts. */
+export async function deleteDevice(s: DevSession, teamId: string, deviceId: string): Promise<void> {
+  await send(s, 'ios/deleteDevice.action', { deviceId }, teamId);
+}
+
 function parseCert(dict: Record<string, unknown>): DevCertificate {
   const attrs = (dict.attributes && typeof dict.attributes === 'object' ? dict.attributes : dict) as Record<string, unknown>;
   let der: Buffer | null = null;

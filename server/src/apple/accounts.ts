@@ -332,6 +332,14 @@ export class AppleAccountService {
     return this.call(user, id, (s, r) => dev.listDevices(s, r.team_id));
   }
 
+  removeDevice(user: SessionUser, id: number, deviceId: string) {
+    return this.call(user, id, async (s, r) => {
+      await dev.deleteDevice(s, r.team_id, deviceId);
+      audit(this.db, { id: user.id, username: user.username }, 'apple.device_removed', { type: 'apple_account', id }, { deviceId });
+      return { ok: true };
+    });
+  }
+
   registerDevice(user: SessionUser, id: number, name: string, udid: string) {
     if (!UDID_RE.test(udid)) throw badRequest('The UDID has an invalid format');
     return this.call(user, id, async (s, r) => {

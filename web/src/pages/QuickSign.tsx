@@ -1,9 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { post } from '../lib/api';
 import { useAction, useApi } from '../lib/hooks';
 import { navigate } from '../lib/router';
 import type { AppleAccount, AppleDevice, Ipa, ProvisionResult } from '../lib/types';
-import { useHiddenDevices } from '../lib/hiddenDevices';
 import { UdidCapture } from '../components/UdidCapture';
 import { Button, Empty, ErrorNote, Field, LinkButton, Note, Section, useToast } from '../components/ui';
 import { IpaUploader } from './Ipas';
@@ -21,10 +20,7 @@ export function QuickSign() {
   const [accountId, setAccountId] = useState<number | null>(null);
   const usable = accounts.data?.filter((a) => a.status === 'active' && a.teamId) ?? [];
   const account = usable.find((a) => a.id === accountId);
-  const allDevices = useApi<AppleDevice[]>(account ? `/api/apple/accounts/${account.id}/devices` : null);
-  const hiddenStore = useHiddenDevices();
-  const visible = useMemo(() => allDevices.data?.filter((d) => !hiddenStore.isHidden(d.udid)), [allDevices.data, hiddenStore.isHidden]);
-  const devices = { ...allDevices, data: visible };
+  const devices = useApi<AppleDevice[]>(account ? `/api/apple/accounts/${account.id}/devices` : null);
   const [udid, setUdid] = useState('');
   const [step, setStep] = useState('');
   const run = useAction();
@@ -39,7 +35,7 @@ export function QuickSign() {
     if (udid || !devices.data?.length || !storeKey) return;
     const saved = window.localStorage.getItem(storeKey);
     const lastRaw = window.localStorage.getItem(LAST_KEY);
-    const last = lastRaw && !hiddenStore.isHidden(lastRaw) ? lastRaw : null;
+    const last = lastRaw || null;
     if (saved && devices.data.some((d) => d.udid === saved)) setUdid(saved);
     else if (devices.data.length === 1) setUdid(devices.data[0].udid);
     else if (!devices.data.length && last) setUdid(last);
@@ -48,7 +44,7 @@ export function QuickSign() {
   useEffect(() => {
     if (udid || !account || !devices.data || devices.data.length) return;
     const last = window.localStorage.getItem(LAST_KEY);
-    if (last && !hiddenStore.isHidden(last)) setUdid(last);
+    if (last) setUdid(last);
   }, [account, devices.data, udid]);
   const choose = (u: string) => {
     setUdid(u);
