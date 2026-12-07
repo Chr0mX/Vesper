@@ -36,16 +36,3 @@ Last updated: 2026-12-07.
 | 22 | Reliability and performance | Implemented | Job memory limits, restart recovery, log rotation and a restart-on-failure task. No load testing. |
 | 23 | Backup and recovery | Tested | Encrypted backup and verification are tested (API and browser). CLI restore and recovery-key restore on a second machine are implemented but not exercised. |
 | 29 | Repository and project identity | Implemented | Private repo Chr0mX/Vesper. Icons, launch images and the web app's marks come from the owner's vector feather brand pack (`docs/brand`). |
-
-## Open issue: over-the-air install with a free Apple ID
-
-Status as of 2026-12-07. Unresolved. Nothing signed by Vesper has installed on the owner's iPhone (iPhone19,2, iOS 27.0.1, build 24A446).
-
-**What the server logs prove (jobs 17 to 19, three free Apple IDs, three apps):** signing and verification pass with no errors, the profile lists the selected device and the signing certificate, every extension is covered by its own profile, and the phone's installer (`appstored`) fetches `manifest.plist`, the icon and then the whole IPA with status 200 through Cloudflare and Nginx Proxy Manager. SHA-256-only and SHA-1 + SHA-256 signatures fail the same way. The VPN was off and the phone was restarted. The UDID was checked against an independent UDID checker.
-
-**What is unconfirmed:** why the phone says "Unable to install". The likely cause is that iOS refuses development-profile apps from the over-the-air path, or that Apple restricted free Personal Team installs. No source found confirms either. Installs of the same account type through iloader (USB pairing) work on this phone.
-
-**Next test, in order:**
-1. With a PC: `pymobiledevice3 syslog live` (or `idevicesyslog`), filtered for `installd`, `MobileInstallation`, `MIS` and `profile`, while tapping an install link. Look for the exact refusal reason and for error `0xe8008024`.
-2. With a paid Apple Developer account: try the new Ad Hoc option in Quick sign ("Install type", shown for paid teams only). It creates an Apple Distribution certificate (`POST certificates`, type `IOS_DISTRIBUTION`) and an Ad Hoc profile (`POST profiles`, type `IOS_APP_ADHOC`) for all enabled devices of the team, through the same developerservices2 `services/v1` channel the certificate list uses. The request shapes follow Apple's documented App Store Connect API; the pure body builders and the response parser are unit-tested (`server/test/adhoc.test.ts`), but **nothing has run against Apple**: whether the channel accepts these calls with an Apple ID session, and where the JSON document sits in the body, is unconfirmed. Known gap: `revokeExisting` cannot find earlier Vesper distribution certificates (their machine name is not reported), so a team at its certificate limit must revoke one manually. If Ad Hoc fails, the error carries Apple's own message; switch the option back to Development.
-3. Optional: an "Open in SideStore" button using SideStore's `install` deep link (host `install`, query `url`). The scheme name is unconfirmed. SideStore re-signs with its own Apple ID and needs a pairing file made once on a PC, so it bypasses Vesper's signing.
