@@ -159,6 +159,15 @@ export function registerJobRoutes(app: FastifyInstance, ctx: AppContext) {
     return { itmsUrl: `itms-services://?action=download-manifest&url=${encodeURIComponent(manifestUrl)}`, manifestUrl, expiresAt };
   });
 
+  // What the phone has fetched through the newest install link: tells a blocked manifest from a blocked download.
+  app.get('/api/jobs/:id/install-status', async (req) => {
+    const user = requireUser(req);
+    const id = idParam(params(req).id);
+    ctx.jobs.outputFile(user, id);
+    const row = ctx.db.get('SELECT created_at, expires_at, manifest_fetched_at, ipa_fetched_at FROM install_tokens WHERE job_id = ? AND user_id = ? ORDER BY created_at DESC LIMIT 1', id, user.id);
+    return row ? { createdAt: row.created_at, expiresAt: row.expires_at, manifestFetchedAt: row.manifest_fetched_at ?? null, ipaFetchedAt: row.ipa_fetched_at ?? null } : null;
+  });
+
   app.get('/api/dashboard', async (req) => {
     const user = requireUser(req);
     const db = ctx.db;

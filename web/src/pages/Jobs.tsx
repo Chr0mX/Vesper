@@ -140,6 +140,12 @@ function InstallPanel({ job }: { job: JobDetail }) {
   const act = useAction();
   const [link, setLink] = useState<{ itmsUrl: string; manifestUrl: string; expiresAt: number } | null>(null);
   const profile = useApi<Profile>(`/api/profiles/${job.profileId}`);
+  const status = useApi<{ createdAt: number; expiresAt: number; manifestFetchedAt: number | null; ipaFetchedAt: number | null } | null>(link ? `/api/jobs/${job.id}/install-status` : null);
+  useEffect(() => {
+    if (!link) return;
+    const t = window.setInterval(() => status.reload(), 3000);
+    return () => window.clearInterval(t);
+  }, [link]);
   // A finished job gets its install link right away; the link is private to the job's owner and expires.
   const [autoTried, setAutoTried] = useState(false);
   useEffect(() => {
@@ -182,6 +188,17 @@ function InstallPanel({ job }: { job: JobDetail }) {
               <Icon name="download" size={18} />
               Install {job.report?.app?.name ?? 'the app'}
             </a>
+            <Note tone={status.data?.ipaFetchedAt ? 'ok' : status.data?.manifestFetchedAt ? 'warn' : 'info'} title="What the iPhone has fetched">
+              <ul>
+                <li>Install file (manifest): {status.data?.manifestFetchedAt ? `fetched at ${time(status.data.manifestFetchedAt)}` : 'not fetched yet'}</li>
+                <li>The app itself: {status.data?.ipaFetchedAt ? `download started at ${time(status.data.ipaFetchedAt)}` : 'not requested yet'}</li>
+              </ul>
+              {!status.data?.manifestFetchedAt
+                ? 'Tap Install. If this stays "not fetched" after you tap, the phone could not reach this server at that address (check the domain, proxy and certificate).'
+                : !status.data?.ipaFetchedAt
+                  ? 'The phone got the manifest but never asked for the app. The address inside the manifest may be unreachable from the phone, or blocked by the proxy.'
+                  : 'The phone downloaded the app. If it still says it cannot install, the problem is the signature or profile, not the connection.'}
+            </Note>
             <span className="faint">Link valid until {dateTime(link.expiresAt)}. After the prompt, the app appears on the home screen and downloads there.</span>
             <Details summary="Link for another device">
               <code>{link.itmsUrl}</code>
