@@ -162,7 +162,18 @@ export function SignPage() {
 
   const [ipaIds, setIpaIds] = useState<number[]>(() => (params.get('ipa') ? [Number(params.get('ipa'))] : []));
   const [showAll, setShowAll] = useState(false);
-  const [identity, setIdentity] = useState<'files' | 'apple'>('files');
+  const [identity, setIdentityState] = useState<'files' | 'apple'>('files');
+  const [identityChosen, setIdentityChosen] = useState(false);
+  const setIdentity = (v: 'files' | 'apple') => {
+    setIdentityChosen(true);
+    setIdentityState(v);
+  };
+  // With a usable Apple ID the automatic path comes first; your own certificate and profile stay one tap away.
+  const appleAccounts = useApi<AppleAccount[]>(can('appleid.use') ? '/api/apple/accounts' : null);
+  useEffect(() => {
+    if (identityChosen || !appleAccounts.data) return;
+    if (appleAccounts.data.some((a) => a.status === 'active' && a.teamId)) setIdentityState('apple');
+  }, [appleAccounts.data, identityChosen]);
   const [certId, setCertId] = useState<number | null>(null);
   const [profileId, setProfileId] = useState<number | null>(null);
   const [extraProfiles, setExtraProfiles] = useState<number[]>([]);
@@ -371,8 +382,8 @@ export function SignPage() {
             value={identity}
             onChange={setIdentity}
             options={[
-              { value: 'files', label: 'Certificate and profile' },
-              { value: 'apple', label: 'Apple ID' },
+              { value: 'apple', label: 'Apple ID (automatic)' },
+              { value: 'files', label: 'My own certificate and profile' },
             ]}
           />
         ) : null}
