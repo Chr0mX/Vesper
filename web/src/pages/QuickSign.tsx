@@ -24,6 +24,7 @@ export function QuickSign() {
   const [udid, setUdid] = useState('');
   const [step, setStep] = useState('');
   const [dual, setDual] = useState(true);
+  const [dist, setDist] = useState<'adhoc' | 'development'>('adhoc');
   const run = useAction();
   const toast = useToast();
 
@@ -70,6 +71,8 @@ export function QuickSign() {
     );
   }
 
+  const paid = !!account && account.teamType !== null && account.teamType !== 'free';
+
   const go = () =>
     run.run(async () => {
       if (!ipa || !account) return;
@@ -79,6 +82,7 @@ export function QuickSign() {
         appName: ipa.appName || ipa.label,
         udid: udid || undefined,
         ipaId: ipa.id,
+        distribution: paid ? dist : 'development',
       });
       setStep('Starting the signing job…');
       const changed = r.bundleId !== ipa.bundleId;
@@ -177,6 +181,16 @@ export function QuickSign() {
             }}
           />
         </div>
+        {paid ? (
+          <Field label="Install type" help="Ad Hoc is Apple's own over-the-air method and lasts up to a year. It is new and untried against Apple. If it fails, switch to Development.">
+            {(p) => (
+              <select className="input" {...p} value={dist} onChange={(e) => setDist(e.target.value as typeof dist)}>
+                <option value="adhoc">Ad Hoc (paid account, experimental)</option>
+                <option value="development">Development</option>
+              </select>
+            )}
+          </Field>
+        ) : null}
         <label className="check-row">
           <input type="checkbox" checked={dual} onChange={(e) => setDual(e.target.checked)} />
           <span>Wide-compatibility signature (SHA-1 and SHA-256). Turn this off to sign with SHA-256 only.</span>

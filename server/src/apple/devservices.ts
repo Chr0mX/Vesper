@@ -156,11 +156,12 @@ async function send(s: DevSession, action: string, params: Record<string, PlistV
   return dict;
 }
 
-async function sendServices(s: DevSession, method: string, path: string, teamId: string, query: Record<string, string> = {}): Promise<Record<string, unknown>> {
+async function sendServices(s: DevSession, method: string, path: string, teamId: string, query: Record<string, string> = {}, payload?: Record<string, unknown>): Promise<Record<string, unknown>> {
   const qs = new URLSearchParams({ teamId, ...query }).toString();
   const r = await request(`${SERVICES_BASE}${path}`, {
     method: 'POST',
-    body: JSON.stringify({ urlEncodedQueryParams: qs }),
+    // For creating things the JSON:API document sits next to the query string. This placement is unverified against Apple.
+    body: JSON.stringify({ ...(payload ?? {}), urlEncodedQueryParams: qs }),
     headers: headers(s, { 'Content-Type': 'application/vnd.api+json', Accept: 'application/vnd.api+json', 'X-HTTP-Method-Override': method }),
     timeoutMs: 30000,
   });
@@ -248,8 +249,10 @@ function parseCert(dict: Record<string, unknown>): DevCertificate {
   };
 }
 
-export async function listCertificates(s: DevSession, teamId: string): Promise<DevCertificate[]> {
-  const j = await sendServices(s, 'GET', 'certificates', teamId, { 'filter[certificateType]': 'IOS_DEVELOPMENT' });
+export type CertificateKind = 'IOS_DEVELOPMENT' | 'IOS_DISTRIBUTION';
+
+export async function listCertificates(s: DevSession, teamId: string, kind: CertificateKind = 'IOS_DEVELOPMENT'): Promise<DevCertificate[]> {
+  const j = await sendServices(s, 'GET', 'certificates', teamId, { 'filter[certificateType]': kind });
   return (Array.isArray(j.data) ? j.data : []).map((x) => parseCert(x as Record<string, unknown>));
 }
 
@@ -343,4 +346,82 @@ export async function downloadTeamProfile(s: DevSession, teamId: string, appIdId
 
 export async function deleteProfile(s: DevSession, teamId: string, profileId: string) {
   await send(s, 'ios/deleteProvisioningProfile.action', { provisioningProfileId: profileId, teamId }, teamId);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Ad Hoc distribution (paid Apple Developer Program teams only).
+//
+// UNVERIFIED AGAINST APPLE. The request and response shapes below follow Apple's documented App Store Connect API
+// (POST /v1/certificates, POST /v1/profiles, GET /v1/bundleIds, GET /v1/devices) and are sent through the same
+// developerservices2 "services/v1" channel the certificate listing above already uses. Whether Apple accepts these
+// calls with an Apple ID session, and where the JSON document must sit in the body, has not been tried. Every failure
+// is therefore surfaced with Apple's own message and logged (without secrets) so the first live run shows the truth.
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** Body for creating a distribution certificate from a CSR (App Store Connect CertificateCreateRequest). */
+export function distributionCertificateRequest(csrPem: string): Record<string, unknown> {
+  return { data: { type: 'certificates', attributes: { csrContent: csrPem, certificateType: 'IOS_DISTRIBUTION' } } };
+}
+
+/** Body for creating an Ad Hoc profile (App Store Connect ProfileCreateRequest). Pure so it can be tested without Apple. */
+export function adHocProfileRequest(input: { name: string; bundleIdResourceId: string; certificateIds: string[]; deviceIds: string[] }): Record<string, unknown> {
+  if (!input.certificateIds.length) throw new DevServicesError('An Ad Hoc profile needs at least one distribution certificate', null, 'bad-request');
+  if (!input.deviceIds.length) throw new DevServicesError('An Ad Hoc profile needs at least one registered device', null, 'bad-request');
+  return {
+    data: {
+      type: 'profiles',
+      attributes: { name: input.name, profileType: 'IOS_APP_ADHOC' },
+      relationships: {
+        bundleId: { data: { type: 'bundleIds', id: input.bundleIdResourceId } },
+        certificates: { data: input.certificateIds.map((id) => ({ type: 'certificates', id })) },
+        devices: { data: input.deviceIds.map((id) => ({ type: 'devices', id })) },
+      },
+    },
+  };
+}
+
+/** Reads a created or listed profile document; the content is base64 of the .mobileprovision. */
+export function parseRestProfile(j: Record<string, unknown>): { id: string; name: string; data: Buffer } {
+  const d = (Array.isArray(j.data) ? j.data[0] : j.data) as Record<string, unknown> | undefined;
+  const a = d && typeof d.attributes === 'object' && d.attributes ? (d.attributes as Record<string, unknown>) : null;
+  if (!d || !a || typeof d.id !== 'string' || typeof a.profileContent !== 'string') throw new DevServicesError('Apple returned no Ad Hoc profile content', null, 'bad-response');
+  const data = Buffer.from(a.profileContent, 'base64');
+  if (!data.length) throw new DevServicesError('Apple returned an empty Ad Hoc profile', null, 'bad-response');
+  return { id: d.id, name: typeof a.name === 'string' ? a.name : '', data };
+}
+
+function restIds(j: Record<string, unknown>, pick: (attrs: Record<string, unknown>) => string | null): { id: string; key: string }[] {
+  const out: { id: string; key: string }[] = [];
+  for (const x of Array.isArray(j.data) ? j.data : []) {
+    const d = x as Record<string, unknown>;
+    const a = d.attributes && typeof d.attributes === 'object' ? (d.attributes as Record<string, unknown>) : {};
+    const key = pick(a);
+    if (typeof d.id === 'string' && key) out.push({ id: d.id, key });
+  }
+  return out;
+}
+
+export async function createDistributionCertificate(s: DevSession, teamId: string, csrPem: string): Promise<DevCertificate> {
+  const j = await sendServices(s, 'POST', 'certificates', teamId, {}, distributionCertificateRequest(csrPem));
+  const d = (Array.isArray(j.data) ? j.data[0] : j.data) as Record<string, unknown> | undefined;
+  if (!d) throw new DevServicesError('Apple returned no distribution certificate', null, 'bad-response');
+  return parseCert(d);
+}
+
+/** The App Store Connect resource ID of an App ID, which differs from the portal's appIdId. Null when Apple does not list it. */
+export async function findBundleIdResource(s: DevSession, teamId: string, identifier: string): Promise<string | null> {
+  const j = await sendServices(s, 'GET', 'bundleIds', teamId, { 'filter[identifier]': identifier, limit: '200' });
+  return restIds(j, (a) => (typeof a.identifier === 'string' ? a.identifier : null)).find((x) => x.key === identifier)?.id ?? null;
+}
+
+/** Registered iOS devices as App Store Connect resource IDs keyed by lower-case UDID. */
+export async function listDeviceResources(s: DevSession, teamId: string): Promise<Map<string, string>> {
+  const j = await sendServices(s, 'GET', 'devices', teamId, { 'filter[platform]': 'IOS', 'filter[status]': 'ENABLED', limit: '200' });
+  return new Map(restIds(j, (a) => (typeof a.udid === 'string' ? a.udid.toLowerCase() : null)).map((x) => [x.key, x.id]));
+}
+
+export async function createAdHocProfile(s: DevSession, teamId: string, input: { name: string; bundleIdResourceId: string; certificateIds: string[]; deviceIds: string[] }): Promise<{ id: string; data: Buffer }> {
+  const j = await sendServices(s, 'POST', 'profiles', teamId, {}, adHocProfileRequest(input));
+  const p = parseRestProfile(j);
+  return { id: p.id, data: p.data };
 }

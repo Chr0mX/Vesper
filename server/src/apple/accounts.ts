@@ -369,12 +369,14 @@ export class AppleAccountService {
    * Creates (or reuses) what signing one app needs: a development certificate whose private key this
    * server holds, an explicit App ID, the device registration and the team provisioning profile.
    */
-  provision(user: SessionUser, id: number, input: { bundleId: string; appName: string; udid?: string; deviceName?: string; revokeExisting?: boolean; extensionIds?: string[]; appGroups?: string[] }) {
+  provision(user: SessionUser, id: number, input: { bundleId: string; appName: string; udid?: string; deviceName?: string; revokeExisting?: boolean; extensionIds?: string[]; appGroups?: string[]; distribution?: 'development' | 'adhoc' }) {
+    const adhoc = input.distribution === 'adhoc';
     if (!/^[A-Za-z0-9.-]{1,155}$/.test(input.bundleId) || input.bundleId.includes('*')) throw badRequest('Enter an explicit bundle identifier (letters, digits, dots and hyphens)');
     if (input.udid && !UDID_RE.test(input.udid)) throw badRequest('The UDID has an invalid format');
     return this.call(user, id, async (s, r) => {
       const teamId: string = r.team_id;
       const log: string[] = [];
+      if (adhoc && r.team_type === 'free') throw badRequest('Ad Hoc profiles need a paid Apple Developer Program membership. This Apple ID is a free account; use the development option.');
       if (input.udid) {
         const devices = await dev.listDevices(s, teamId);
         if (!devices.some((d) => d.udid.toLowerCase() === input.udid!.toLowerCase())) {
@@ -387,7 +389,7 @@ export class AppleAccountService {
         throw badRequest('This Apple ID has no iPhone registered yet. Enter the iPhone UDID (the Get UDID from an iPhone button finds it) so it can be registered first.');
       }
 
-      const certificateId = await this.ensureCertificate(user, s, r, !!input.revokeExisting, log);
+      const certificateId = await this.ensureCertificate(user, s, r, !!input.revokeExisting, log, adhoc ? 'IOS_DISTRIBUTION' : 'IOS_DEVELOPMENT');
 
       const appIds = await dev.listAppIds(s, teamId);
       let bundleId = input.bundleId;
@@ -451,7 +453,31 @@ export class AppleAccountService {
         }
       };
       await assignGroups(appId.id, bundleId);
-      const prof = await dev.downloadTeamProfile(s, teamId, appId.id);
+      // Development: Apple's team profile for the App ID. Ad Hoc (paid teams): a profile created for the registered devices.
+      let adhocCertResource: string | null = null;
+      let adhocDevices: string[] = [];
+      const getProfile = async (app: dev.AppId, finalId: string): Promise<{ id: string; data: Buffer }> => {
+        if (!adhoc) return dev.downloadTeamProfile(s, teamId, app.id);
+        if (!adhocCertResource) {
+          const certs = await dev.listCertificates(s, teamId, 'IOS_DISTRIBUTION');
+          const mine = certs.find((c) => String(c.serialNumber ?? '').toUpperCase().replace(/^0+/, '') === this.serialOf(user, certificateId));
+          if (!mine?.id) throw conflict('Apple does not list the distribution certificate Vesper holds. Create a new one by enabling "revoke existing Vesper certificates".');
+          adhocCertResource = mine.id;
+        }
+        if (!adhocDevices.length) {
+          const devs = await dev.listDeviceResources(s, teamId);
+          if (!devs.size) throw badRequest('No enabled iPhone is registered with this Apple ID, so an Ad Hoc profile would be empty.');
+          adhocDevices = [...devs.values()];
+          log.push(`Ad Hoc profiles cover ${adhocDevices.length} registered device${adhocDevices.length === 1 ? '' : 's'}`);
+          if (input.udid && !devs.has(input.udid.toLowerCase())) throw conflict('The selected iPhone is not an enabled device of this team yet; Apple may need a moment after registering it. Try again.');
+        }
+        const resource = await dev.findBundleIdResource(s, teamId, finalId);
+        if (!resource) throw conflict(`Apple does not list the App ID ${finalId} through the distribution API yet. Try again in a minute.`);
+        const name = `Vesper AdHoc ${finalId}`.slice(0, 60) + ` ${Date.now().toString(36)}`;
+        log.push(`Creating an Ad Hoc profile for ${finalId}`);
+        return dev.createAdHocProfile(s, teamId, { name, bundleIdResourceId: resource, certificateIds: [adhocCertResource], deviceIds: adhocDevices });
+      };
+      const prof = await getProfile(appId, bundleId);
       const profileId = importFor(input.appName, prof.data);
 
       // Each app extension needs an App ID and a profile of its own (this is what SideStore does). The extension's
@@ -476,7 +502,7 @@ export class AppleAccountService {
             log.push(`Created App ID ${finalId}`);
           }
           await assignGroups(extApp.id, finalId);
-          const extProf = await dev.downloadTeamProfile(s, teamId, extApp.id);
+          const extProf = await getProfile(extApp, finalId);
           extensionProfileIds.push(importFor(finalId.slice(bundleId.length + 1) || 'Extension', extProf.data));
         } catch (e) {
           if (!(e instanceof dev.DevServicesError)) throw e;
@@ -486,7 +512,7 @@ export class AppleAccountService {
         }
       }
       const parsed = parseProfile(prof.data);
-      audit(this.db, { id: user.id, username: user.username }, 'apple.provisioned', { type: 'apple_account', id }, { bundleId, certificateId, profileId });
+      audit(this.db, { id: user.id, username: user.username }, 'apple.provisioned', { type: 'apple_account', id }, { bundleId, certificateId, profileId, distribution: adhoc ? 'adhoc' : 'development' });
       return {
         certificateId,
         profileId,
@@ -494,6 +520,7 @@ export class AppleAccountService {
         skippedExtensions,
         bundleId,
         teamId,
+        distribution: adhoc ? 'adhoc' : 'development',
         profileExpires: parsed.expires?.getTime() ?? null,
         resignBy: parsed.expires?.getTime() ?? null,
         appIdsUsed: appIds.length + (log.some((l) => l.startsWith('Created App ID')) ? 1 : 0),
@@ -503,40 +530,48 @@ export class AppleAccountService {
     });
   }
 
-  private async ensureCertificate(user: SessionUser, s: dev.DevSession, r: Row, revokeExisting: boolean, log: string[]): Promise<number> {
+  /** Serial of a stored certificate in the form Apple reports it, for matching against Apple's list. */
+  private serialOf(user: SessionUser, certificateId: number): string {
+    const row = this.db.get('SELECT serial FROM certificates WHERE id = ? AND owner_id = ?', certificateId, user.id);
+    return String(row?.serial ?? '').toUpperCase().replace(/^0+/, '');
+  }
+
+  private async ensureCertificate(user: SessionUser, s: dev.DevSession, r: Row, revokeExisting: boolean, log: string[], kind: dev.CertificateKind = 'IOS_DEVELOPMENT'): Promise<number> {
+    const label = kind === 'IOS_DISTRIBUTION' ? 'distribution' : 'development';
+    const cnLike = kind === 'IOS_DISTRIBUTION' ? '%Distribution%' : '%Develop%';
     const machineName = `Vesper-${os.hostname()}`.slice(0, 40);
     // Reuse a certificate created earlier for this team if Apple still lists it and it has not expired.
-    const remote = await dev.listCertificates(s, r.team_id);
+    const remote = await dev.listCertificates(s, r.team_id, kind);
     const remoteSerials = new Set(remote.map((c) => (c.serialNumber ?? '').toUpperCase().replace(/^0+/, '')));
     const local = this.db.all(
-      "SELECT id, serial FROM certificates WHERE owner_id = ? AND scope = 'personal' AND team_id = ? AND not_after > ? AND revocation_status != 'revoked' ORDER BY not_after DESC",
-      user.id, r.team_id, Date.now() + 3600_000,
+      "SELECT id, serial FROM certificates WHERE owner_id = ? AND scope = 'personal' AND team_id = ? AND not_after > ? AND revocation_status != 'revoked' AND has_private_key = 1 AND common_name LIKE ? ORDER BY not_after DESC",
+      user.id, r.team_id, Date.now() + 3600_000, cnLike,
     );
     for (const c of local) if (remoteSerials.has(String(c.serial ?? '').toUpperCase().replace(/^0+/, ''))) return c.id;
 
     const { csrPem, privateKeyPem } = dev.createCsr('Vesper');
     let cert: dev.DevCertificate;
     try {
-      cert = await dev.submitCsr(s, r.team_id, csrPem, machineName);
+      cert = kind === 'IOS_DISTRIBUTION' ? await dev.createDistributionCertificate(s, r.team_id, csrPem) : await dev.submitCsr(s, r.team_id, csrPem, machineName);
     } catch (e) {
       if (!revokeExisting) {
         throw conflict(
-          `Apple did not issue a new development certificate (${(e as Error).message}). Free and paid accounts allow only a few active development certificates. Retry with "revoke existing Vesper certificates" enabled, or revoke one in the account's certificate list.`,
+          `Apple did not issue a new ${label} certificate (${(e as Error).message}). Accounts allow only a few active ${label} certificates. Retry with "revoke existing Vesper certificates" enabled, or revoke one in the account's certificate list.`,
         );
       }
       const ours = remote.filter((c) => c.machineName === machineName && c.id);
       if (!ours.length) throw conflict('Apple did not issue a certificate and no certificate created by this Vesper server exists to revoke. Revoke one manually from the certificate list.');
       for (const c of ours) await dev.revokeCertificate(s, r.team_id, c.id!);
       log.push(`Revoked ${ours.length} earlier Vesper certificate(s)`);
-      cert = await dev.submitCsr(s, r.team_id, csrPem, machineName);
+      cert = kind === 'IOS_DISTRIBUTION' ? await dev.createDistributionCertificate(s, r.team_id, csrPem) : await dev.submitCsr(s, r.team_id, csrPem, machineName);
     }
     let der = cert.der;
     if (!der) {
-      const again = (await dev.listCertificates(s, r.team_id)).find((c) => c.serialNumber && cert.serialNumber && c.serialNumber === cert.serialNumber);
+      const again = (await dev.listCertificates(s, r.team_id, kind)).find((c) => c.serialNumber && cert.serialNumber && c.serialNumber === cert.serialNumber);
       der = again?.der ?? null;
     }
     if (!der) throw new HttpError(502, 'Apple issued a certificate but did not return its content', 'apple_error');
-    log.push('Created a development certificate');
+    log.push(`Created a ${label} certificate`);
 
     const password = crypto.randomBytes(18).toString('base64url');
     const fcert = forge.pki.certificateFromAsn1(forge.asn1.fromDer(der.toString('binary')));
