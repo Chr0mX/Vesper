@@ -23,5 +23,9 @@ export function useHiddenDevices() {
     });
   }, []);
   const isHidden = useCallback((udid: string) => hidden.includes(udid.toLowerCase()), [hidden]);
-  return { isHidden, toggle };
+  const restoreAll = useCallback(() => {
+    window.localStorage.setItem(KEY, '[]');
+    setHidden([]);
+  }, []);
+  return { isHidden, toggle, count: hidden.length, restoreAll };
 }

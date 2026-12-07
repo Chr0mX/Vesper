@@ -5,7 +5,7 @@ import { navigate } from '../lib/router';
 import type { AppleAccount, AppleDevice, Ipa, ProvisionResult } from '../lib/types';
 import { useHiddenDevices } from '../lib/hiddenDevices';
 import { UdidCapture } from '../components/UdidCapture';
-import { Button, Check, Details, Empty, ErrorNote, Field, LinkButton, Note, Section, useToast } from '../components/ui';
+import { Button, Empty, ErrorNote, Field, LinkButton, Note, Section, useToast } from '../components/ui';
 import { IpaUploader } from './Ipas';
 
 const LAST_KEY = 'vesper.quicksign.lastDevice';
@@ -164,17 +164,6 @@ export function QuickSign() {
               Selected UDID: <code>{udid}</code>
               {devices.data && !devices.data.some((d) => d.udid.toLowerCase() === udid.toLowerCase()) ? ' (not registered with this Apple ID yet; it is registered when you press the button)' : ''}
             </p>
-          ) : null}
-          {allDevices.data?.length ? (
-            <Details summary="Hide iPhones I no longer use">
-              <p className="faint">Hidden iPhones are left out of the list above. This only changes what Vesper shows on this device: the iPhone stays registered with your Apple ID, because Apple does not offer a way to remove it from here.</p>
-              {allDevices.data.map((d) => (
-                <Check key={d.id} checked={hiddenStore.isHidden(d.udid)} onChange={() => {
-                  hiddenStore.toggle(d.udid);
-                  if (udid.toLowerCase() === d.udid.toLowerCase()) setUdid('');
-                }} label={`Hide ${d.name} (${d.udid.slice(0, 8)}…${d.udid.slice(-4)})`} />
-              ))}
-            </Details>
           ) : null}
           <UdidCapture
             onReceived={(u) => {
