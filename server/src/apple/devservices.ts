@@ -1,7 +1,8 @@
 import crypto from 'node:crypto';
+import zlib from 'node:zlib';
 import forge from 'node-forge';
 import { buildXmlPlist, isDict, parsePlistDict, type PlistDict, type PlistValue } from '../util/plist.js';
-import { request } from './http.js';
+import { request, type HttpResult } from './http.js';
 import { xcodeClientInfo, type AnisetteHeaders } from './anisette.js';
 
 /**
@@ -62,6 +63,7 @@ function headers(s: DevSession, extra: Record<string, string>): Record<string, s
   return {
     ...extra,
     'User-Agent': 'Xcode',
+    'Accept-Encoding': 'identity',
     'Accept-Language': 'en-us',
     'X-Apple-App-Info': 'com.apple.gs.xcode.auth',
     'X-Xcode-Version': '11.2 (11B41)',
@@ -93,6 +95,40 @@ const RESULT_MESSAGES: Record<string, Record<number, [string, string]>> = {
   'ios/deleteProvisioningProfile.action': { 35: ['Invalid provisioning profile identifier', 'profile'], 8101: ['The provisioning profile does not exist', 'profile'] },
 };
 
+/** Decompresses the body if Apple compressed it anyway. */
+function plainBody(r: HttpResult): Buffer {
+  const enc = String(r.headers['content-encoding'] ?? '').toLowerCase();
+  const limit = { maxOutputLength: 16 << 20 };
+  if (enc === 'gzip' || enc === 'x-gzip') return zlib.gunzipSync(r.body, limit);
+  if (enc === 'deflate') return zlib.inflateSync(r.body, limit);
+  if (enc === 'br') return zlib.brotliDecompressSync(r.body, limit);
+  return r.body;
+}
+
+/**
+ * Parses an answer as a property list (XML or binary) or, failing that, as JSON. When nothing fits,
+ * the error and the server log say what arrived (type, encoding, size, element names), never its content.
+ */
+function readBody(action: string, r: HttpResult): PlistDict {
+  let body = r.body;
+  try {
+    body = plainBody(r);
+    return parsePlistDict(body);
+  } catch (plistError) {
+    try {
+      const j = JSON.parse(body.toString('utf8')) as unknown;
+      if (j && typeof j === 'object' && !Array.isArray(j)) return j as PlistDict;
+    } catch {
+      /* not JSON either */
+    }
+    const text = body.toString('latin1');
+    const tags = [...text.matchAll(/<\/?([A-Za-z][\w:-]*)/g)].slice(0, 12).map((m) => m[1]).join(' ');
+    const facts = `HTTP ${r.status}, content-type ${r.headers['content-type'] ?? 'none'}, encoding ${r.headers['content-encoding'] ?? 'none'}, ${r.body.length} bytes, starts with ${body.subarray(0, 6).toString('hex')}${tags ? `, tags: ${tags}` : ''}`;
+    console.error(`[vesper] apple developer services ${action}: unreadable answer (${(plistError as Error).message}); ${facts}`);
+    throw new DevServicesError(`Apple developer services answered HTTP ${r.status} with an unreadable body (${(plistError as Error).message}; ${facts})`, null, 'bad-response');
+  }
+}
+
 async function send(s: DevSession, action: string, params: Record<string, PlistValue>, teamId?: string): Promise<PlistDict> {
   const body: PlistDict = { clientId: CLIENT_ID, protocolVersion: PROTOCOL_VERSION, requestId: crypto.randomUUID().toUpperCase(), ...(teamId ? { teamId } : {}), ...params };
   const r = await request(`${BASE}${action}?clientId=${CLIENT_ID}`, {
@@ -103,12 +139,7 @@ async function send(s: DevSession, action: string, params: Record<string, PlistV
   });
   if (r.status === 503) throw new DevServicesError('Apple developer services answered HTTP 503 (unavailable or rate limited)', null, 'unavailable');
   if (r.status === 401 || r.status === 403) throw new DevServicesError('Apple rejected the session; sign in to the Apple ID again', null, 'session');
-  let dict: PlistDict;
-  try {
-    dict = parsePlistDict(r.body);
-  } catch {
-    throw new DevServicesError(`Apple developer services answered HTTP ${r.status} with an unreadable body`, null, 'bad-response');
-  }
+  const dict = readBody(action, r);
   const code = Number(dict.resultCode ?? 0);
   if (code !== 0) {
     const known = RESULT_MESSAGES[action]?.[code];
