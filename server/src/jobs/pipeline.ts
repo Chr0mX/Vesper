@@ -234,7 +234,11 @@ export async function runPipeline(input: PipelineInput, ev: PipelineEvents, isCa
       warn(`Device ${o.deviceUdid} is not listed in profile "${main.name}"; installation on it will fail`);
     }
     if (!main.provisionsAllDevices && main.type !== 'app-store' && main.devices.length === 0) warn(`Profile "${main.name}" lists no devices, so it cannot be installed on any iPhone`);
-    else if (!main.provisionsAllDevices && main.type !== 'app-store') warn(`Profile "${main.name}" lists ${main.devices.length} device${main.devices.length === 1 ? '' : 's'}; the iPhone's UDID must be one of them or the install fails`);
+    else if (!main.provisionsAllDevices && main.type !== 'app-store') {
+      const n = main.devices.length;
+      if (o.deviceUdid) d.info('the selected device is covered by the profile', { profile: main.name, devicesInProfile: n });
+      else warn(`Profile "${main.name}" covers ${n} device${n === 1 ? '' : 's'}. Pick your iPhone when signing so Vesper can confirm its UDID is one of them`);
+    }
     if (main.type === 'app-store') warn('This is an App Store distribution profile; apps signed with it cannot be installed directly on devices');
     const originalEnt = inspection.mainSignature.entitlements;
     if (originalEnt && typeof originalEnt === 'object') {
