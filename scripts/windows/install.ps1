@@ -80,7 +80,7 @@ if ($StartAtBoot -or $task) {
     # Registering again also points an older task at this folder.
     & (Join-Path $PSScriptRoot 'register-task.ps1') -NoStart:(-not ($StartAtBoot -or $wasRunning))
 }
-if ($OpenFirewall -or (Get-FirewallPorts).Count -gt 0) {
+if ($OpenFirewall -or @(Get-FirewallPorts).Count -gt 0) {
     & (Join-Path $PSScriptRoot 'firewall.ps1')
 }
 
@@ -91,6 +91,6 @@ Write-Host "  Address:       $(Get-VesperUrl $Port)"
 if (-not $StartAtBoot -and -not $task) {
     Write-Host '  Start it:      start.bat'
 }
-if ((Get-OldInstallItems).Count -gt 0) {
+if (@(Get-OldInstallItems).Count -gt 0) {
     Write-Warning 'Parts of an older installation are still on this PC. Run cleanup-old.bat to remove them.'
 }
