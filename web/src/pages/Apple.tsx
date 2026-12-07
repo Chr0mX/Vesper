@@ -337,7 +337,23 @@ export function AppleAccountPage() {
 
               {active ? (
                 <Section title="Team">
-                  <Async value={teams} empty={(l) => (l.length ? null : <Empty title="This Apple ID belongs to no developer team" />)}>
+                  <Async
+                    value={teams}
+                    empty={(l) =>
+                      l.length ? null : (
+                        <Empty
+                          title="This Apple ID has no developer team yet"
+                          action={
+                            <Button onClick={() => teams.reload()}>
+                              Refresh
+                            </Button>
+                          }
+                        >
+                          A new free Apple ID gets its team after its owner signs in once at developer.apple.com/account and accepts the agreement. Do that, press Refresh, then choose the team with Use this team.
+                        </Empty>
+                      )
+                    }
+                  >
                     {(list) => (
                       <ul className="list">
                         {list.map((t) => (

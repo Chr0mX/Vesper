@@ -244,19 +244,21 @@ export class AppleAccountService {
     }
     const secret: AccountSecret = { dsid: o.adsid, authToken: token.token, tokenExpiry: token.expiry, password: remember ? password : null };
     const existing = this.db.get('SELECT * FROM apple_accounts WHERE user_id = ? AND apple_id = ?', user.id, appleId);
-    const team = (existing && teams.find((t) => t.id === existing.team_id)) || teams[0];
+    // A new free Apple ID often has no team until its owner has accepted Apple's developer agreement once.
+    const team: Partial<dev.Team> = (existing && teams.find((t) => t.id === existing.team_id)) || teams[0] || {};
+    const noTeamNote = team.id ? null : 'This Apple ID has no developer team yet. Sign in once at developer.apple.com/account with it and accept the agreement, then use Refresh in the Team section.';
     const enc = this.ctx.vault.encryptJson(secret, SECRET_PURPOSE);
     let id: number;
     if (existing) {
-      this.db.run("UPDATE apple_accounts SET status = 'active', secret = ?, team_id = ?, team_name = ?, team_type = ?, last_error = NULL, updated_at = ? WHERE id = ?", enc, team.id, team.name, team.type, now(), existing.id);
+      this.db.run("UPDATE apple_accounts SET status = 'active', secret = ?, team_id = ?, team_name = ?, team_type = ?, last_error = ?, updated_at = ? WHERE id = ?", enc, team.id ?? null, team.name ?? null, team.type ?? null, noTeamNote, now(), existing.id);
       id = existing.id;
     } else {
       id = this.db.run(
         "INSERT INTO apple_accounts (user_id, apple_id, status, secret, team_id, team_name, team_type, created_at, updated_at) VALUES (?, ?, 'active', ?, ?, ?, ?, ?, ?)",
-        user.id, appleId, enc, team.id, team.name, team.type, now(), now(),
+        user.id, appleId, enc, team.id ?? null, team.name ?? null, team.type ?? null, now(), now(),
       ).lastInsertRowid;
     }
-    audit(this.db, { id: user.id, username: user.username, ip }, 'apple.login', { type: 'apple_account', id }, { appleId, team: team.id, teamType: team.type });
+    audit(this.db, { id: user.id, username: user.username, ip }, 'apple.login', { type: 'apple_account', id }, { appleId, team: team.id ?? null, teamType: team.type ?? null });
     return { ...this.view(this.db.get('SELECT * FROM apple_accounts WHERE id = ?', id)!), teams };
   }
 

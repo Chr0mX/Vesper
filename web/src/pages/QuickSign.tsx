@@ -61,6 +61,8 @@ export function QuickSign() {
 
   const ipa = ipas.data?.find((i) => i.id === ipaId);
 
+  const noTeam = accounts.data?.filter((a) => a.status === 'active' && !a.teamId) ?? [];
+
   if (accounts.data && !usable.length) {
     return (
       <Section title="Quick sign" hint="Three choices and one button.">
@@ -122,6 +124,11 @@ export function QuickSign() {
             }}
           />
         </div>
+        {noTeam.length ? (
+          <Note tone="warn" title="Some Apple IDs are not listed">
+            {noTeam.map((a) => a.appleId).join(', ')} {noTeam.length === 1 ? 'has' : 'have'} no developer team yet. Open Apple ID, sign in once at developer.apple.com/account with it, accept the agreement, then press Refresh in its Team section.
+          </Note>
+        ) : null}
         <div className="stack">
           <strong>2. Your Apple ID</strong>
           <Field label="Apple ID">
