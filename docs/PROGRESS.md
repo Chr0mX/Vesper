@@ -4,13 +4,13 @@ Statuses: Not started, Researching, Designed, In development, Implemented, Teste
 
 A feature is not "Implemented" because its UI exists, and not "Verified" without an actual test. Section numbers refer to [SPECIFICATION.md](SPECIFICATION.md).
 
-Last updated: 2026-12-06.
+Last updated: 2026-12-07.
 
 | § | Area | Status | Notes |
 |---|---|---|---|
-| 2 | Windows hosting architecture | Implemented | One Node.js process. The scripts in `scripts/windows` cover install, background task, firewall and update. They were written for PowerShell 5.1 but have not been run on Windows yet. |
+| 2 | Windows hosting architecture | Tested | One Node.js process. `install.bat`, `start.bat` and `update.bat` have run on the owner's Windows 11 PC with PowerShell 5.1 (two strict-mode bugs found there and fixed). `start.bat` rebuilds when the build is older than the checked-out commit. The scheduled task and firewall steps are still unconfirmed. |
 | 2.2 | Configurable storage | Implemented | Data folder via `-DataDir` or `VESPER_DATA_DIR`; each sub-folder can be set in `vesper.config.json`. |
-| 2.3 | Network access and HTTPS | Tested | The local CA, server certificate, `/trust` page and `.mobileconfig` are exercised in tests and in a Chromium run. The `files` mode for a public certificate is untested. Not yet trusted on a real iPhone. |
+| 2.3 | Network access and HTTPS | Tested | The local CA, server certificate, `/trust` page and `.mobileconfig` are exercised in tests and in a Chromium run. The `files` mode for a public certificate is untested. Not yet trusted on a real iPhone. Behind a reverse proxy, links, redirects and cookies follow the request's host and protocol, and `X-Forwarded-*` is believed only from `server.trustedProxies` (set in System settings, `vesper.config.json` or the CLI). That is covered by `proxy.test.ts`; the owner's Nginx Proxy Manager and Cloudflare path is not confirmed end to end. |
 | 2.4 | Proxmox / Linux portability | Deferred | The server and tests already run on Linux. Only DPAPI and the PowerShell scripts are Windows-specific. |
 | 3 | iOS PWA client | Tested | Every page was driven in Chromium at 390×844 and 1280×860, in light and dark mode, with no console errors. The service worker registers and controls the page. Not yet run in Safari or as a home-screen app on iOS. |
 | 4 | User accounts, roles, authentication | Tested | Covered: setup, forced password change, wrong-password handling, CSRF and roles, in API tests and the browser run. The lockout timer and session revocation are implemented but not tested. |
@@ -19,9 +19,10 @@ Last updated: 2026-12-06.
 | 7 | Credential ownership and assignment | Implemented | Server-held keys (§7.2.1). Owner isolation is API-tested. The assignment page renders, but assigning through it is not covered by an automated test. |
 | 8 | IPA upload, inspection and library | Tested | Resumable chunked upload, inspection, duplicates and history. API tests and the browser run. |
 | 9 | Signing engine and verification | Tested | Nested code is signed and the seal is verified. An optional comparison against zsign exists. OTA manifests are served. No signed app has been installed on a device yet. |
-| 10 | Apple ID authentication and provisioning | Implemented | SRP and the token envelope are unit-tested against an independent implementation. Never run against Apple's servers. |
+| 10 | Apple ID authentication and provisioning | In development | Sign-in with two-factor verification works against Apple on the owner's account. SRP and the token envelope are unit-tested against an independent implementation. Fixed after live runs: Apple's compressed replies, and an expired session (result 1100), which now triggers one forced re-login. Whether that fix holds is unconfirmed. Certificate, App ID and profile creation have never run against Apple, and no app signed this way has been installed. |
+| 10.3 | Device UDID capture | Implemented | A one-time link serves a Profile Service configuration profile; the iPhone posts its UDID, model and iOS version back and the Devices form fills in. Token, expiry, owner check and parsing are API-tested with a made-up device body. Not tried on a real iPhone: the body iOS actually sends, and its handling of the redirect, are unconfirmed. |
 | 11.1 | Local Anisette on Windows | Blocked | No verifiable Windows-native implementation exists; it is reported as unsupported. Workaround: run anisette-v3-server locally and add it as a server. |
-| 11.2 | Remote Anisette v3 | Implemented | Server administration and per-user isolation are API-tested. Failover and the protocol itself have not been run against a live v3 server. |
+| 11.2 | Remote Anisette v3 | Implemented | Server administration and per-user isolation are API-tested. The server list is read from `servers.sidestore.io` and shown as a list. An Apple identity stays on the server it was provisioned with. Failover has not been exercised against live servers. |
 | 12 | `.deb` tweak injection | Tested | The API test builds a `.deb`, which is unpacked, injected, signed and verified; the load command is present in every slice. Not launched on a device. |
 | 13 | `.dylib` injection | Tested | The same API test as `.deb`. It found and fixed a bug: unsigned load-command constants for weak dylibs and rpath. |
 | 14 | Tweak injection manager | Implemented | Tweak library, hooking runtime and saved injection configurations. The UI renders; no automated test of saved configurations. |

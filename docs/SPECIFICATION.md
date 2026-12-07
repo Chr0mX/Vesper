@@ -116,6 +116,13 @@ Support at least these two setups, chosen by the administrator:
 
 Plain HTTP stays available for localhost and initial setup only. The interface must state clearly which features are unavailable without trusted HTTPS.
 
+**Reverse proxy.** When a proxy terminates HTTPS in front of Vesper:
+
+- Absolute links, redirects, cookie flags, HSTS and manifests follow the host and protocol of the request.
+- `X-Forwarded-*` headers are believed only when the connection comes from an address in `server.trustedProxies`; `server.publicBaseUrl` is a fallback for requests that carry no usable host.
+- A request the proxy already served over HTTPS is not redirected.
+- Both settings are editable in the administrator's System settings and apply without a restart.
+
 ## 2.4 Future Proxmox deployment
 
 Although Windows is the first target, avoid unnecessary Windows-specific dependencies in the core application logic.
@@ -615,6 +622,16 @@ Free (non-paid) developer accounts are reported to have short-lived certificates
 - Show the applicable limits and how much of each is used.
 - Show the date by which each app signed this way must be re-signed.
 - Explain a failure caused by a limit as such, rather than as a generic error.
+
+## 10.3 Device UDID capture
+
+Registering a device needs its UDID. The interface offers a one-time link instead of asking the user to look it up.
+
+- The link serves a Profile Service configuration profile that asks the device for UDID, product type and iOS version only.
+- The link is a random token bound to the signed-in user. It works once and expires after 15 minutes. Only a hash is stored.
+- The device's answer is signed by the device; the signature is not verified and the token is what authorises the answer.
+- The received UDID is checked against the two known formats before it is stored, and only the requesting user can read it.
+- Opening the link needs HTTPS the device trusts (section 2.3.1), and should be done in Safari.
 
 ---
 
@@ -1584,3 +1601,4 @@ Icon work status:
 | 2026-12-06 | All 11 proposals in `docs/OPEN-QUESTIONS.md` accepted: HTTPS setups (2.3.1); key provider and portability (2.4, 19.3.1, 23); over-the-air installation (3.2, 9.5); resumable uploads and job notifications (3.2, 8.1, 16.2, 22); certificate revocation checks (5.2.1, 6.2, 7.3); threat model with server-held keys (7.2.1); FairPlay detection (8.2.1, 13.3); Windows signing candidates and the meaning of "verified" (9.2, 9.4); free Apple ID limits (10.2); Local Anisette routes (11.1); hooking runtime for tweaks (12.3.1, 21). Research list and roadmap updated (25, 26). |
 | 2026-12-06 | Vector brand from the owner's feather pack, product name kept as Vesper (29.1). One port for HTTPS and HTTP, 1738 by default and changeable while running; data folder moved to `<repository>/data` (ADR 0001). |
 | 2026-12-06 | Reverse proxy support: links, redirects and cookies follow the address and protocol the request used; `X-Forwarded-*` is believed only from `server.trustedProxies`; no redirect when the proxy already terminated HTTPS (README, "Behind a reverse proxy"). |
+| 2026-12-07 | Device UDID capture through a one-time configuration profile (10.3). Apple sign-in confirmed on a real account; expired sessions renew once automatically; an Anisette identity stays on the server it was provisioned with (10, 11.2). Reverse proxy rules written into 2.3.1. |

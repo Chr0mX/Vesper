@@ -85,3 +85,18 @@ The Anisette v3 client protocol is implemented (from omnisette). Each user gets 
 - Apple ID and Anisette code is written from the reference implementations but has not run against Apple. It must be tested with a real account before anyone relies on it.
 - Linux portability depends on the parts that are not Windows-specific: everything except DPAPI and the PowerShell scripts.
 - Third-party obligations (MPL-2.0 files, AltSign's unclear license) are listed in [THIRD_PARTY.md](../THIRD_PARTY.md) and must be resolved before distribution.
+
+### Behind a reverse proxy
+
+Links, redirects, cookies and HSTS are built from the request's own host and protocol, so one install answers on `localhost`, the LAN address and a public domain alike.
+
+- **Trust:** `X-Forwarded-*` is believed only from `server.trustedProxies` (addresses or CIDR ranges). Fastify's `trustProxy` is a function that reads the live setting, so changes in System settings apply without a restart.
+- **Fallback:** `server.publicBaseUrl` is used only where a request carries no usable host. Forwarded hosts are validated before use.
+- **Why:** a configured public URL breaks as soon as the same server is opened another way, and trusting forwarded headers from anyone lets a client forge the address in links and cookies.
+
+### Device UDID capture
+
+A one-time token (256 bits, stored as a hash, 15 minutes, single use) authorises the answer to a Profile Service profile. The CMS signature in the device's reply is not verified.
+
+- **Why:** the token already proves the request came from a signed-in user's page, and verifying Apple's device-certificate chain would add a dependency without adding protection against anything the token does not cover.
+- **Risk:** whoever holds the token can submit any well-formed UDID for that user's request. The worst result is a wrong value in a form the user then reads and submits.
