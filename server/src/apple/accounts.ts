@@ -376,10 +376,24 @@ export class AppleAccountService {
       const certificateId = await this.ensureCertificate(user, s, r, !!input.revokeExisting, log);
 
       const appIds = await dev.listAppIds(s, teamId);
-      let appId = appIds.find((x) => x.bundleId === input.bundleId);
+      let bundleId = input.bundleId;
+      let appId = appIds.find((x) => x.bundleId === bundleId);
       if (!appId) {
-        appId = await dev.addAppId(s, teamId, input.appName, input.bundleId);
-        log.push(`Created App ID ${input.bundleId}`);
+        try {
+          appId = await dev.addAppId(s, teamId, input.appName, bundleId);
+          log.push(`Created App ID ${bundleId}`);
+        } catch (e) {
+          // 9401: another team owns this identifier. Make it this team's own by adding the team ID, which is unique to the team.
+          if (!(e instanceof dev.DevServicesError) || e.resultCode !== 9401) throw e;
+          const own = `${input.bundleId}.${teamId.toLowerCase()}`.slice(0, 155);
+          log.push(`${input.bundleId} belongs to another team; using ${own} instead`);
+          bundleId = own;
+          appId = appIds.find((x) => x.bundleId === bundleId);
+          if (!appId) {
+            appId = await dev.addAppId(s, teamId, input.appName, bundleId);
+            log.push(`Created App ID ${bundleId}`);
+          }
+        }
       }
       const prof = await dev.downloadTeamProfile(s, teamId, appId.id);
       let profileId: number;
@@ -390,11 +404,11 @@ export class AppleAccountService {
         else throw e;
       }
       const parsed = parseProfile(prof.data);
-      audit(this.db, { id: user.id, username: user.username }, 'apple.provisioned', { type: 'apple_account', id }, { bundleId: input.bundleId, certificateId, profileId });
+      audit(this.db, { id: user.id, username: user.username }, 'apple.provisioned', { type: 'apple_account', id }, { bundleId, certificateId, profileId });
       return {
         certificateId,
         profileId,
-        bundleId: input.bundleId,
+        bundleId,
         teamId,
         profileExpires: parsed.expires?.getTime() ?? null,
         resignBy: parsed.expires?.getTime() ?? null,

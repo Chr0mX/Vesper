@@ -85,6 +85,7 @@ function ProvisionPanel({ ipa, onProvisioned }: { ipa: Ipa | null; onProvisioned
               void act.run(async () => {
                 const r = await post<ProvisionResult>(`/api/apple/accounts/${accountId}/provision`, { bundleId: bundleId.trim(), appName: appName.trim(), udid: udid.trim() || undefined, revokeExisting: revoke });
                 setResult(r);
+                setBundleId(r.bundleId);
                 onProvisioned(r);
               });
             }}
@@ -106,7 +107,7 @@ function ProvisionPanel({ ipa, onProvisioned }: { ipa: Ipa | null; onProvisioned
               </Note>
             ) : null}
             <div className="fields-2">
-              <Field label="Bundle ID" help="Free accounts usually need a unique ID, for example with your name added.">
+              <Field label="Bundle ID" help="If another team already owns this ID, Vesper adds your team ID to make it yours and changes the app to match.">
                 {(p) => <input className="input" {...p} required pattern={BUNDLE_ID_PATTERN} autoCapitalize="off" spellCheck={false} value={bundleId} onChange={(e) => setBundleId(e.target.value)} />}
               </Field>
               <Field label="App name">{(p) => <input className="input" {...p} required maxLength={100} value={appName} onChange={(e) => setAppName(e.target.value)} />}</Field>
