@@ -257,6 +257,7 @@ export interface JobOptions {
   injectWeak?: boolean;
   resolveWildcardAppId?: boolean;
   removeEntitlements?: string[];
+  dropUncoveredExtensions?: boolean;
   hashMode?: 'auto' | 'sha256' | 'dual';
   deviceUdid?: string;
   outputName?: string;

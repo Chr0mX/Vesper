@@ -5,7 +5,7 @@ import { createZip, extractZip } from '../archive/zip.js';
 import { findAppDir, inspectApp } from '../ipa/inspect.js';
 import { customizeApp, type CustomizeOptions, type CustomizeReport } from '../ipa/customize.js';
 import { parseProfile, bundleIdMatches, type ProvisioningProfile } from '../signing/profile.js';
-import { CancelledError, signBundle, type BundleSignReport, type HashMode } from '../signing/signer.js';
+import { CancelledError, findNestedBundles, signBundle, type BundleSignReport, type HashMode } from '../signing/signer.js';
 import { verifyBundle, type BundleVerifyReport } from '../signing/verify.js';
 import { analyzeDeb, analyzeDylib, findHookingProvider } from '../tweaks/analyze.js';
 import { parseDeb } from '../tweaks/deb.js';
@@ -23,6 +23,8 @@ export interface JobOptions {
   injectWeak?: boolean;
   resolveWildcardAppId?: boolean;
   removeEntitlements?: string[];
+  /** Delete app extensions that none of the selected profiles covers; iOS refuses to install an app that contains one. */
+  dropUncoveredExtensions?: boolean;
   hashMode?: HashMode | 'auto';
   deviceUdid?: string;
   outputName?: string;
@@ -178,6 +180,15 @@ export async function runPipeline(input: PipelineInput, ev: PipelineEvents, isCa
     if (isDict(info) && info.UISupportedDevices) warn('Info.plist restricts the app to specific device models (UISupportedDevices)');
     mark('validate');
     checkCancel();
+
+    if (o.dropUncoveredExtensions) {
+      for (const b of findNestedBundles(appDir).bundles) {
+        if (!b.rel.endsWith('.appex')) continue;
+        if (profiles.some((p) => bundleIdMatches(p.bundlePattern, b.bundleId))) continue;
+        fs.rmSync(b.dir, { recursive: true, force: true });
+        warn(`Removed extension ${b.rel} (${b.bundleId}): no selected profile covers it, and iOS refuses to install an app with an uncovered extension`);
+      }
+    }
 
     // ---------------------------------------------------------- sign
     ev.stage('signing', 0.35, 'Signing nested code and the app');

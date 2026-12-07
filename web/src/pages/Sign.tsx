@@ -175,6 +175,7 @@ export function SignPage() {
   const [outputName, setOutputName] = useState('');
   const [removeEnts, setRemoveEnts] = useState('');
   const [wildcard, setWildcard] = useState(true);
+  const [dropExt, setDropExt] = useState<boolean | null>(null);
   const [pair, setPair] = useState<PairCheck | null>(null);
   const [tweakCheck, setTweakCheck] = useState<{ problems: string[]; warnings: string[]; needsRuntime: boolean } | null>(null);
   const submit = useAction();
@@ -287,6 +288,7 @@ export function SignPage() {
       const options: JobOptions = {
         hashMode,
         resolveWildcardAppId: wildcard,
+        dropUncoveredExtensions: dropExt ?? (identity === 'apple' || !!custom.bundleId),
         outputName: outputName.trim() || undefined,
         tweakIds: tweakIds.length ? tweakIds : undefined,
         injectWeak: tweakIds.length ? injectWeak : undefined,
@@ -547,6 +549,12 @@ export function SignPage() {
               {(p) => <input className="input" {...p} maxLength={120} value={outputName} onChange={(e) => setOutputName(e.target.value)} />}
             </Field>
           </div>
+          <Check
+            checked={dropExt ?? (identity === 'apple' || !!custom.bundleId)}
+            onChange={setDropExt}
+            label="Remove extensions the profile does not cover"
+            help="iOS refuses to install an app that contains an extension its profile does not cover (the message is that the integrity could not be verified). A free Apple ID or a changed bundle ID usually leaves extensions uncovered. The removed extensions are listed in the job's warnings."
+          />
           <Check checked={wildcard} onChange={setWildcard} label="Fill in wildcard App IDs" help="With a wildcard profile, the application identifier entitlement gets the app's real bundle ID." />
           <Field label="Remove entitlements" help="Entitlement keys to drop, one per line or comma-separated. Nothing is removed without being listed here.">
             {(p) => <textarea className="input" {...p} rows={2} spellCheck={false} value={removeEnts} onChange={(e) => setRemoveEnts(e.target.value)} />}

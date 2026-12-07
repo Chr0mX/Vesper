@@ -54,6 +54,7 @@ function parseOptions(v: unknown): Omit<JobOptions, 'profileIds'> {
   if (o.tweakIds !== undefined) out.tweakIds = numArray(o.tweakIds, 'tweakIds', 50);
   if (o.injectWeak !== undefined) out.injectWeak = bool(o.injectWeak);
   if (o.resolveWildcardAppId !== undefined) out.resolveWildcardAppId = bool(o.resolveWildcardAppId);
+  if (o.dropUncoveredExtensions !== undefined) out.dropUncoveredExtensions = bool(o.dropUncoveredExtensions);
   if (o.removeEntitlements !== undefined) {
     if (!Array.isArray(o.removeEntitlements) || o.removeEntitlements.length > 100) throw badRequest('removeEntitlements must be a list');
     out.removeEntitlements = o.removeEntitlements.map((x) => str(x, 'entitlement', { max: 200 }));
