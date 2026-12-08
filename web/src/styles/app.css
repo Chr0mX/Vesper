@@ -7,6 +7,9 @@
 html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  /* Safari ties the pinch-zoom gesture to the root element; setting touch-action on body
+     alone does not reliably suppress it there, so both need it. */
+  touch-action: pan-x pan-y;
 }
 html,
 body {
