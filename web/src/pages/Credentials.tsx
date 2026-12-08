@@ -8,6 +8,7 @@ import type { Certificate, Profile } from '../lib/types';
 import { uploadFile } from '../lib/upload';
 import { Icon } from '../components/Icon';
 import { GithubImport } from '../components/GithubImport';
+import { showGithubImport } from './Settings';
 import { FilePicker, UploadList, useUploadQueue } from '../components/Uploader';
 import {
   Async,
@@ -279,8 +280,8 @@ export function CertificatesPage() {
           <CertificateUpload scope="personal" onDone={certs.reload} />
         </Section>
       ) : null}
-      {can('credentials.personal') ? (
-        <Section title="Import from GitHub" hint="Fetch a certificate and its profiles from a public repository.">
+      {can('credentials.personal') && showGithubImport() ? (
+        <Section title="Import from GitHub" hint="Fetch a certificate and its profiles from a public repository. Turn this off in Settings if you don't use it.">
           <GithubImport onDone={certs.reload} />
         </Section>
       ) : null}

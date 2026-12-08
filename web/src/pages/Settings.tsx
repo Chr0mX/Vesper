@@ -8,8 +8,33 @@ import { useSession } from '../lib/session';
 import type { NotificationItem, Session, TlsStatus } from '../lib/types';
 import { Icon } from '../components/Icon';
 import { useNav } from '../components/Shell';
-import { Async, Badge, Button, CopyButton, Empty, ErrorNote, KV, Note, PageHeader, Section, useToast } from '../components/ui';
+import { Async, Badge, Button, Check, CopyButton, Empty, ErrorNote, KV, Note, PageHeader, Section, useToast } from '../components/ui';
 import { PasswordChangeForm } from './Auth';
+
+/** Whether to show the GitHub certificate importer on the Certificates page. Off by default: it fetches from a repository you name, not one Vesper vets, and most people import a .p12 directly or use an Apple ID instead. */
+export const SHOW_GITHUB_IMPORT_KEY = 'vesper.settings.showGithubImport';
+export function showGithubImport(): boolean {
+  return localStorage.getItem(SHOW_GITHUB_IMPORT_KEY) === '1';
+}
+
+function AdvancedSection() {
+  const [show, setShow] = useState(showGithubImport);
+  return (
+    <Section title="Advanced">
+      <div className="panel panel-body form">
+        <Check
+          checked={show}
+          onChange={(v) => {
+            setShow(v);
+            localStorage.setItem(SHOW_GITHUB_IMPORT_KEY, v ? '1' : '0');
+          }}
+          label="Show GitHub certificate import"
+          help="Adds a section to Certificates for fetching a certificate and its profiles from a public GitHub repository you name. Off by default: Vesper does not vet the repository you point it at."
+        />
+      </div>
+    </Section>
+  );
+}
 
 const PUSH_TEXT: Record<PushState, string> = {
   unsupported: 'This browser does not support web notifications.',
@@ -216,6 +241,7 @@ export function SettingsPage() {
       </Section>
       <PushSection />
       <TrustSection />
+      <AdvancedSection />
       <SessionsSection />
     </>
   );
