@@ -1,6 +1,6 @@
 # Third-party code and references
 
-Vesper's own code is not yet under a published license (the repository is private). This file records what it takes from other projects, so the obligations are known before anything is distributed.
+Vesper's own code is MIT-licensed (see [LICENSE](../LICENSE)), except `server/src/apple/gsa.ts` and `server/src/apple/anisette.ts`, which are MPL-2.0 ports and stay MPL-2.0. This file records what the project takes from other projects, so the obligations are known.
 
 ## Code and data taken from other projects
 
@@ -14,10 +14,10 @@ Vesper's own code is not yet under a published license (the repository is privat
 
 [anisette-v3-server](https://github.com/Dadoum/anisette-v3-server) is only talked to over its network protocol; none of its code is included. [Feather](https://github.com/khcrysalis/Feather) (GPL-3.0) was read for feature research only; none of its code is included.
 
-### Obligations to resolve before any distribution
+### Obligations (the repository is now public, so this is active, not hypothetical)
 
-- **MPL-2.0 (apple-private-apis).** MPL-2.0 is a file-level copyleft. `gsa.ts` and `anisette.ts` are ports of MPL-2.0 files, so if Vesper is distributed those two files should be offered under MPL-2.0 with their source, and carry the MPL notice. Private use on your own server is not distribution.
-- **AltSign.** Its podspec declares `MIT`, but the checked-out repository has no LICENSE file and its source headers say "Copyright © 2019 Riley Testut. All rights reserved." The license of the parts ported from it is therefore not clearly established. Confirm it with the author, or re-derive those parts from the MPL-2.0 sources alone, before distributing.
+- **MPL-2.0 (apple-private-apis).** MPL-2.0 is a file-level copyleft. `gsa.ts` and `anisette.ts` are ports of MPL-2.0 files, so they are licensed under MPL-2.0, not the project's MIT license (see [LICENSE](../LICENSE)), and their source stays available here under that license.
+- **AltSign.** Its podspec declares `MIT`, but the checked-out repository has no LICENSE file and its source headers say "Copyright © 2019 Riley Testut. All rights reserved." The license of the parts ported from it (in `devservices.ts`, `accounts.ts`) is therefore not clearly established. Not yet confirmed with the author or re-derived from the MPL-2.0 sources alone — this is the one unresolved item.
 - **zsign (MIT).** Keep the notice below with any copy of `apple-ca.ts`.
 
 ## Runtime dependencies

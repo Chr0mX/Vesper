@@ -1,9 +1,9 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { del, errorMessage, post, put } from '../lib/api';
 import { date, dateTime, relative } from '../lib/format';
 import { useAction, useApi, useDocumentTitle } from '../lib/hooks';
 import { Link, navigate, useParams } from '../lib/router';
-import type { AnisetteUserStatus, AppleAccount, AppleAppId, AppleCertificate, AppleDevice, AppleLoginResult, AppleTeam } from '../lib/types';
+import type { AnisetteUserStatus, AppleAccount, AppleAppId, AppleCertificate, AppleDevice, AppleLoginResult, AppleTeam, Ipa, ProvisionResult } from '../lib/types';
 import { Icon } from '../components/Icon';
 import { UdidCapture } from '../components/UdidCapture';
 import {
@@ -181,6 +181,124 @@ function AnisettePanel() {
           </div>
         )}
       </Async>
+    </Section>
+  );
+}
+
+/**
+ * Signing with this Apple ID: creates a certificate, App ID and profile automatically (including with
+ * a free account), then starts the job directly. For your own imported certificate and profile, use
+ * the Sign page instead.
+ */
+function SignWithAppleId({ account, devices }: { account: AppleAccount; devices: AppleDevice[] }) {
+  const ipas = useApi<Ipa[]>('/api/ipas');
+  const [ipaId, setIpaId] = useState<number | null>(null);
+  const [udid, setUdid] = useState('');
+  const [dual, setDual] = useState(true);
+  const [dist, setDist] = useState<'adhoc' | 'development'>('adhoc');
+  const [step, setStep] = useState('');
+  const run = useAction();
+  const toast = useToast();
+
+  useEffect(() => {
+    if (ipaId === null && ipas.data?.length) setIpaId(ipas.data[0].id);
+  }, [ipas.data, ipaId]);
+  useEffect(() => {
+    if (!udid && devices.length === 1) setUdid(devices[0].udid);
+  }, [devices, udid]);
+
+  const ipa = ipas.data?.find((i) => i.id === ipaId);
+  const paid = account.teamType !== null && account.teamType !== 'free';
+
+  const go = () =>
+    run.run(async () => {
+      if (!ipa) return;
+      setStep('Creating the certificate and profile at Apple…');
+      const r = await post<ProvisionResult>(`/api/apple/accounts/${account.id}/provision`, {
+        bundleId: ipa.bundleId,
+        appName: ipa.appName || ipa.label,
+        udid: udid || undefined,
+        ipaId: ipa.id,
+        distribution: paid ? dist : 'development',
+      });
+      setStep('Starting the signing job…');
+      const changed = r.bundleId !== ipa.bundleId;
+      const out = await post<{ jobIds: number[] }>('/api/jobs', {
+        ipaIds: [ipa.id],
+        certificateId: r.certificateId,
+        profileIds: [r.profileId, ...r.extensionProfileIds],
+        options: {
+          dropUncoveredExtensions: true,
+          hashMode: dual ? 'dual' : 'auto',
+          ...(udid ? { deviceUdid: udid } : {}),
+          ...(changed ? { customize: { bundleId: r.bundleId, updateNestedIds: true } } : {}),
+        },
+      });
+      toast('Signing started');
+      navigate(`/jobs/${out.jobIds[0]}`);
+    }).finally(() => setStep(''));
+
+  return (
+    <Section title="Sign an app with this Apple ID" hint="Creates the certificate, App ID and profile automatically, then signs. For your own certificate and profile instead, use the Sign page.">
+      <div className="panel panel-body form">
+        {ipas.data?.length ? (
+          <Field label="App">
+            {(p) => (
+              <select className="input" {...p} value={ipaId ?? ''} onChange={(e) => setIpaId(Number(e.target.value))}>
+                {ipas.data!.map((i) => (
+                  <option key={i.id} value={i.id}>
+                    {i.label} {i.version}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+        ) : (
+          <Empty title="No app uploaded yet" action={<Link to="/ipas">IPA library</Link>} />
+        )}
+        {account.limits ? (
+          <Note tone="info" title="Free Apple ID">
+            Apps signed this way stop launching after about {account.limits.certificateDays} days and need re-signing. Reported limits: {account.limits.newAppIdsPer7Days} new App IDs per 7 days, {account.limits.activeApps} active apps. {account.limits.confirmed ? '' : 'These limits are community-reported and not confirmed.'}
+          </Note>
+        ) : null}
+        {devices.length ? (
+          <Field label="iPhone" help="The profile only installs on a device registered with the team before it is made.">
+            {(p) => (
+              <select className="input" {...p} value={udid} onChange={(e) => setUdid(e.target.value)}>
+                <option value="">None selected</option>
+                {devices.map((d) => (
+                  <option key={d.id} value={d.udid}>
+                    {d.name} — {d.udid.slice(0, 8)}…{d.udid.slice(-4)}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+        ) : (
+          <Note tone="warn">No iPhone is registered with this Apple ID yet. Register one above first.</Note>
+        )}
+        {paid ? (
+          <Field label="Install type" help="Ad Hoc is Apple's own over-the-air method and lasts up to a year. It is new and untried against Apple. If it fails, switch to Development.">
+            {(p) => (
+              <select className="input" {...p} value={dist} onChange={(e) => setDist(e.target.value as typeof dist)}>
+                <option value="adhoc">Ad Hoc (paid account, experimental)</option>
+                <option value="development">Development</option>
+              </select>
+            )}
+          </Field>
+        ) : null}
+        <label className="check-row">
+          <input type="checkbox" checked={dual} onChange={(e) => setDual(e.target.checked)} />
+          <span>Wide-compatibility signature (SHA-1 and SHA-256). Turn this off to sign with SHA-256 only.</span>
+        </label>
+        <ErrorNote error={run.error} />
+        {step ? <Note>{step}</Note> : null}
+        <div className="form-actions">
+          <Button variant="primary" pending={run.pending} disabled={!ipa} onClick={go}>
+            Sign and get install link
+          </Button>
+        </div>
+      </div>
     </Section>
   );
 }
@@ -459,6 +577,7 @@ export function AppleAccountPage() {
                       )}
                     </Async>
                   </Section>
+                  <SignWithAppleId account={account} devices={devices.data ?? []} />
                   <Section title="App IDs">
                     <Async value={appIds} empty={(l) => (l.length ? null : <Empty title="No App IDs" />)}>
                       {(list) => (

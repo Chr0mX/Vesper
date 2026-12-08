@@ -1,11 +1,11 @@
-import { certificateKind, groupByKind, KIND_LABEL, profileKind, teamKind } from '../lib/accountKind';
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { certificateKind, groupByKind, KIND_LABEL, profileKind } from '../lib/accountKind';
+import { useEffect, useMemo, useState } from 'react';
 import { errorMessage, get, post, qs } from '../lib/api';
 import { bytes, date, daysUntil } from '../lib/format';
 import { useAction, useApi, useDocumentTitle } from '../lib/hooks';
 import { Link, navigate, useSearchParams } from '../lib/router';
 import { useSession } from '../lib/session';
-import type { AppleAccount, Certificate, CustomizeOptions, InjectionConfig, Ipa, JobOptions, PairCheck, Profile, ProvisionResult, Tweak } from '../lib/types';
+import type { Certificate, CustomizeOptions, InjectionConfig, Ipa, JobOptions, PairCheck, Profile, Tweak } from '../lib/types';
 import { uploadFile } from '../lib/upload';
 import {
   AppIcon,
@@ -22,7 +22,6 @@ import {
   Note,
   PageHeader,
   Section,
-  Segmented,
   useConfirm,
   useToast,
 } from '../components/ui';
@@ -52,101 +51,6 @@ function parsePlistLines(text: string): { set: Record<string, string | number | 
   return { set, error: null };
 }
 
-function ProvisionPanel({ ipa, onProvisioned }: { ipa: Ipa | null; onProvisioned: (r: ProvisionResult) => void }) {
-  const accounts = useApi<AppleAccount[]>('/api/apple/accounts');
-  const [accountId, setAccountId] = useState<number | null>(null);
-  const [bundleId, setBundleId] = useState('');
-  const [appName, setAppName] = useState('');
-  const [udid, setUdid] = useState('');
-  const [revoke, setRevoke] = useState(false);
-  const [result, setResult] = useState<ProvisionResult | null>(null);
-  const act = useAction();
-
-  useEffect(() => {
-    if (ipa) {
-      setBundleId((b) => b || ipa.bundleId || '');
-      setAppName((n) => n || ipa.appName || ipa.label);
-    }
-  }, [ipa]);
-  useEffect(() => {
-    const active = accounts.data?.filter((a) => a.status === 'active' && a.teamId);
-    if (active?.length && accountId === null) setAccountId(active[0].id);
-  }, [accounts.data, accountId]);
-
-  const account = accounts.data?.find((a) => a.id === accountId);
-
-  return (
-    <div className="stack">
-      <Async value={accounts} empty={(l) => (l.length ? null : <Empty title="No Apple ID signed in" action={<LinkButton to="/apple" variant="primary">Sign in with an Apple ID</LinkButton>} />)}>
-        {(list) => (
-          <form
-            className="form"
-            onSubmit={(e: FormEvent) => {
-              e.preventDefault();
-              if (!accountId) return;
-              void act.run(async () => {
-                const r = await post<ProvisionResult>(`/api/apple/accounts/${accountId}/provision`, { bundleId: bundleId.trim(), appName: appName.trim(), udid: udid.trim() || undefined, revokeExisting: revoke, ipaId: ipa?.id });
-                setResult(r);
-                setBundleId(r.bundleId);
-                onProvisioned(r);
-              });
-            }}
-          >
-            <Field label="Apple ID">
-              {(p) => (
-                <select className="input" {...p} value={accountId ?? ''} onChange={(e) => setAccountId(Number(e.target.value))}>
-                  {groupByKind(list, (a) => teamKind(a.teamType)).map((g) => (
-                    <optgroup key={g.kind} label={KIND_LABEL[g.kind]}>
-                      {g.items.map((a) => (
-                        <option key={a.id} value={a.id} disabled={a.status !== 'active' || !a.teamId}>
-                          {a.appleId} {a.teamName ? `— ${a.teamName}` : ''} {a.status !== 'active' ? `(${a.status})` : !a.teamId ? '(choose a team first)' : ''}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-                </select>
-              )}
-            </Field>
-            {account?.limits ? (
-              <Note tone="info" title="Free Apple ID">
-                Apps signed this way stop launching after about {account.limits.certificateDays} days and need re-signing. Reported limits: {account.limits.newAppIdsPer7Days} new App IDs per 7 days, {account.limits.activeApps} active apps. {account.limits.confirmed ? '' : 'These limits are community-reported and not confirmed.'}
-              </Note>
-            ) : null}
-            <div className="fields-2">
-              <Field label="Bundle ID" help="If another team already owns this ID, Vesper adds your team ID to make it yours and changes the app to match.">
-                {(p) => <input className="input" {...p} required pattern={BUNDLE_ID_PATTERN} autoCapitalize="off" spellCheck={false} value={bundleId} onChange={(e) => setBundleId(e.target.value)} />}
-              </Field>
-              <Field label="App name">{(p) => <input className="input" {...p} required maxLength={100} value={appName} onChange={(e) => setAppName(e.target.value)} />}</Field>
-            </div>
-            <Field label="Device UDID (optional)" help="Needed for the install to work: the profile only includes devices registered with the team before it is made. Leave it empty only if the device is already registered.">
-              {(p) => <input className="input" {...p} autoCapitalize="characters" spellCheck={false} value={udid} onChange={(e) => setUdid(e.target.value)} />}
-            </Field>
-            <Check checked={revoke} onChange={setRevoke} label="Replace this server's Apple certificate if Apple refuses a new one" help="Revokes development certificates this server created earlier. Apps signed with them stop launching." />
-            <ErrorNote error={act.error} />
-            <div className="form-actions">
-              <Button type="submit" variant="primary" pending={act.pending} disabled={!accountId}>
-                Create certificate and profile
-              </Button>
-            </div>
-          </form>
-        )}
-      </Async>
-      {result ? (
-        <Note tone="ok" title="Provisioned">
-          Certificate and profile are selected below. The profile expires {date(result.profileExpires)}.
-          <Details summary="What was done">
-            <ul>
-              {result.log.map((l) => (
-                <li key={l}>{l}</li>
-              ))}
-            </ul>
-          </Details>
-        </Note>
-      ) : null}
-    </div>
-  );
-}
-
 export function SignPage() {
   useDocumentTitle('Sign an app');
   const { can } = useSession();
@@ -162,18 +66,6 @@ export function SignPage() {
 
   const [ipaIds, setIpaIds] = useState<number[]>(() => (params.get('ipa') ? [Number(params.get('ipa'))] : []));
   const [showAll, setShowAll] = useState(false);
-  const [identity, setIdentityState] = useState<'files' | 'apple'>('files');
-  const [identityChosen, setIdentityChosen] = useState(false);
-  const setIdentity = (v: 'files' | 'apple') => {
-    setIdentityChosen(true);
-    setIdentityState(v);
-  };
-  // With a usable Apple ID the automatic path comes first; your own certificate and profile stay one tap away.
-  const appleAccounts = useApi<AppleAccount[]>(can('appleid.use') ? '/api/apple/accounts' : null);
-  useEffect(() => {
-    if (identityChosen || !appleAccounts.data) return;
-    if (appleAccounts.data.some((a) => a.status === 'active' && a.teamId)) setIdentityState('apple');
-  }, [appleAccounts.data, identityChosen]);
   const [certId, setCertId] = useState<number | null>(null);
   const [profileId, setProfileId] = useState<number | null>(null);
   const [extraProfiles, setExtraProfiles] = useState<number[]>([]);
@@ -300,7 +192,7 @@ export function SignPage() {
       const options: JobOptions = {
         hashMode,
         resolveWildcardAppId: wildcard,
-        dropUncoveredExtensions: dropExt ?? (identity === 'apple' || !!custom.bundleId),
+        dropUncoveredExtensions: dropExt ?? !!custom.bundleId,
         outputName: outputName.trim() || undefined,
         tweakIds: tweakIds.length ? tweakIds : undefined,
         injectWeak: tweakIds.length ? injectWeak : undefined,
@@ -375,34 +267,7 @@ export function SignPage() {
         </Async>
       </Section>
 
-      <Section title="2. Signing identity">
-        {can('appleid.use') ? (
-          <Segmented
-            label="Signing identity source"
-            value={identity}
-            onChange={setIdentity}
-            options={[
-              { value: 'apple', label: 'Apple ID (automatic)' },
-              { value: 'files', label: 'My own certificate and profile' },
-            ]}
-          />
-        ) : null}
-        {identity === 'apple' ? (
-          <div className="panel panel-body">
-            <ProvisionPanel
-              ipa={single}
-              onProvisioned={(r) => {
-                certs.reload();
-                profiles.reload();
-                setCertId(r.certificateId);
-                setProfileId(r.profileId);
-                setExtraProfiles(r.extensionProfileIds);
-                setCustom((c) => (single && r.bundleId !== single.bundleId ? { ...c, bundleId: r.bundleId } : c));
-                setIdentity('files');
-              }}
-            />
-          </div>
-        ) : null}
+      <Section title="2. Certificate and profile" hint={can('appleid.use') ? 'To sign with an Apple ID instead, create a certificate and profile from that Apple ID’s own page, then pick them here.' : undefined}>
         <div className="panel panel-body">
           <Async value={certs} empty={(l) => (l.length ? null : <Empty title="No certificate available" action={<LinkButton to="/certificates">Certificates</LinkButton>} />)}>
             {(list) => (
@@ -567,7 +432,7 @@ export function SignPage() {
             </Field>
           </div>
           <Check
-            checked={dropExt ?? (identity === 'apple' || !!custom.bundleId)}
+            checked={dropExt ?? !!custom.bundleId}
             onChange={setDropExt}
             label="Remove extensions the profile does not cover"
             help="iOS refuses to install an app that contains an extension its profile does not cover (the message is that the integrity could not be verified). A free Apple ID or a changed bundle ID usually leaves extensions uncovered. The removed extensions are listed in the job's warnings."

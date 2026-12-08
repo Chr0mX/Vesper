@@ -13,7 +13,7 @@ Version 0.1.0, on the branch `feature/platform-v1`. The server and the web app a
 | Server, accounts, roles, credentials, IPA library, uploads, jobs, tweak injection (.deb and .dylib), backups | Automated tests pass (43, plus one optional comparison against zsign). |
 | Signing engine | Output is checked against zsign's when a zsign binary is available. Not yet installed and launched on a device. |
 | Web app | Every page was run in Chromium at phone and desktop sizes, in light and dark mode. Not yet run in Safari on an iPhone. |
-| Apple ID sign-in and provisioning, remote Anisette | Implemented from AltSign, icloud-auth and omnisette, but never run against Apple's servers. |
+| Apple ID sign-in and provisioning, remote Anisette | Implemented from AltSign, icloud-auth and omnisette. Signs in and provisions against real Apple servers, but over-the-air installation of the result has failed in testing on a free Apple ID; the certificate-based signing flow (your own imported certificate and profile) is the primary path on the Sign page for this reason, with Apple ID provisioning moved to that Apple ID's own page. |
 | Local Anisette on Windows | Not available. It is reported as unsupported. Use a remote Anisette v3 server, or run anisette-v3-server yourself. |
 | Windows scripts | Written for Windows PowerShell 5.1, not yet run on Windows. |
 | One port for HTTPS and HTTP, live port change | Tested here with real connections, including a move while running. |
@@ -290,8 +290,11 @@ Layout:
 | [docs/adr/0001-architecture.md](docs/adr/0001-architecture.md) | Architecture decisions |
 | [docs/THIRD_PARTY.md](docs/THIRD_PARTY.md) | Code taken from other projects, and licenses |
 
+## License
+
+Vesper's own code is MIT-licensed (see [LICENSE](LICENSE)). Two files ported from MPL-2.0 sources stay MPL-2.0, and parts ported from AltSign have a license that is not yet clearly established — see [docs/THIRD_PARTY.md](docs/THIRD_PARTY.md) for the exact files and obligations before reusing or redistributing them.
+
 ## Repository rules
 
 - Never commit certificates, provisioning profiles, private keys, Apple credentials or tokens. `.gitignore` blocks the common file types, but it is not a substitute for checking.
-- This repository is private. Do not make it public without the owner's explicit approval.
-- Read [docs/THIRD_PARTY.md](docs/THIRD_PARTY.md) before distributing anything.
+- Read [docs/THIRD_PARTY.md](docs/THIRD_PARTY.md) before reusing or redistributing any of the ported code it lists.
