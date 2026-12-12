@@ -6,6 +6,7 @@ import { Button, Field, Note, useToast } from './ui';
 
 export const UDID_PATTERN = '[0-9A-Fa-f]{40}|[0-9A-Fa-f]{8}-[0-9A-Fa-f]{16}';
 const UDID_RE = new RegExp(`^(?:${UDID_PATTERN})$`);
+const PENDING_KEY = 'vesper.udid.pending';
 
 interface UdidStart {
   token: string;
@@ -46,6 +47,20 @@ export function UdidCapture({ onReceived }: { onReceived: (udid: string, product
   const reqRef = useRef(req);
   reqRef.current = req;
 
+  // The profile flow leaves this page (Safari opens the profile, then the device answers and
+  // redirects back), so the pending request lives in sessionStorage and is picked up on return.
+  useEffect(() => {
+    const raw = sessionStorage.getItem(PENDING_KEY);
+    if (!raw) return;
+    try {
+      const saved = JSON.parse(raw) as UdidStart;
+      if (saved.expiresAt > Date.now()) setReq(saved);
+      else sessionStorage.removeItem(PENDING_KEY);
+    } catch {
+      sessionStorage.removeItem(PENDING_KEY);
+    }
+  }, []);
+
   const poll = async () => {
     const r = reqRef.current;
     if (!r) return;
@@ -54,11 +69,13 @@ export function UdidCapture({ onReceived }: { onReceived: (udid: string, product
       if (reqRef.current !== r) return;
       if (s.received && s.udid) {
         const label = s.modelName ?? s.product ?? 'Device';
+        sessionStorage.removeItem(PENDING_KEY);
         setDone({ udid: s.udid, label });
         setReq(null);
         onReceived(s.udid, s.product, s.modelName);
         toast(`${label} found`);
       } else if (s.expired || Date.now() > r.expiresAt) {
+        sessionStorage.removeItem(PENDING_KEY);
         setStatus('expired');
       }
     } catch {
@@ -87,7 +104,10 @@ export function UdidCapture({ onReceived }: { onReceived: (udid: string, product
     act.run(async () => {
       setStatus('waiting');
       setDone(null);
-      setReq(await post<UdidStart>('/api/udid'));
+      const r = await post<UdidStart>('/api/udid');
+      sessionStorage.setItem(PENDING_KEY, JSON.stringify(r));
+      setReq(r);
+      window.location.assign(r.profileUrl);
     });
 
   if (done) {
@@ -172,9 +192,10 @@ export function UdidCapture({ onReceived }: { onReceived: (udid: string, product
       <div className="udid-capture">
         <div className="udid-primary">
           <Button type="button" block onClick={begin} pending={act.pending}>
-            <Icon name="phone" size={16} /> Find my device automatically
+            <Icon name="settings" size={16} /> Proceed in iOS Settings
           </Button>
         </div>
+        <p className="udid-helper">Installs a temporary Apple profile to read your Device ID. Takes about 30 seconds.</p>
         <p className="udid-sublink">
           <button type="button" className="link" onClick={() => setManual(true)}>
             <Icon name="key" size={14} /> Enter Device ID manually instead
@@ -226,7 +247,14 @@ export function UdidCapture({ onReceived }: { onReceived: (udid: string, product
           >
             Copy link
           </button>
-          <button type="button" className="link" onClick={() => setReq(null)}>
+          <button
+            type="button"
+            className="link"
+            onClick={() => {
+              sessionStorage.removeItem(PENDING_KEY);
+              setReq(null);
+            }}
+          >
             Cancel
           </button>
         </span>

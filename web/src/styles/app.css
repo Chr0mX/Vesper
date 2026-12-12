@@ -974,10 +974,14 @@ input[type='radio'] {
   min-height: 52px;
   font-size: var(--t-section);
 }
+.udid-helper,
 .udid-sublink {
   margin: 0;
   text-align: center;
   font-size: var(--t-small);
+}
+.udid-helper {
+  color: var(--text-2);
 }
 .udid-sublink .link {
   display: inline-flex;

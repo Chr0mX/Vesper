@@ -525,10 +525,15 @@ export function AppleAccountPage() {
                   <Section title="Devices" hint="Devices registered with the team. A development profile only installs on these. The Sign section above already captures a device's UDID for you when none is registered yet.">
                     <div className="panel panel-body form">
                       <UdidCapture
-                        onReceived={(u, product, modelName) => {
-                          setUdid(u);
-                          if (!deviceName.trim() && (modelName ?? product)) setDeviceName((modelName ?? product)!);
-                        }}
+                        onReceived={(u, product, modelName) =>
+                          void act.run(async () => {
+                            await post(`/api/apple/accounts/${account.id}/devices`, { name: modelName ?? product ?? undefined, udid: u });
+                            setUdid('');
+                            setDeviceName('');
+                            toast('Device registered');
+                            devices.reload();
+                          })
+                        }
                       />
                     </div>
                     <form

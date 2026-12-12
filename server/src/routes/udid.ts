@@ -154,18 +154,26 @@ export function registerUdidRoutes(app: FastifyInstance, ctx: AppContext) {
     const row = /^[A-Za-z0-9_-]{40,60}$/.test(token) ? db.get('SELECT * FROM udid_requests WHERE token_hash = ?', sha256Hex(token)) : undefined;
     const ready = row && row.received_at !== null && row.expires_at + TTL_MS > now();
     const name = ready ? marketingName(row!.product ?? null) : null;
+    const base = origin(req);
+    // The Vesper tab is waiting on the server, so once the UDID is here, return to it. A page
+    // that is only shown here cannot relaunch an installed home-screen app; this returns to the
+    // same address, which opens Vesper in whichever browser or app is the default for it.
+    const back = ready && base ? `${base}/` : null;
     const body = ready
-      ? `<h1>Your UDID</h1><p>Press and hold the number, choose Copy, or go back to Vesper: it fills in by itself.</p>
+      ? `<h1>UDID received</h1><p>Returning to Vesper. If nothing happens, use the button below.</p>
 <p class="udid">${esc(String(row.udid))}</p>
 <p class="muted">${esc(name ?? String(row.product ?? ''))}${row.version ? ` · iOS ${esc(String(row.version))}` : ''}</p>
+${back ? `<p><a class="btn" href="${esc(back)}">Back to Vesper</a></p>` : ''}
 <p class="muted">The profile only read the UDID and installed nothing. You can remove it under Settings → General → VPN &amp; Device Management.</p>`
       : '<h1>Nothing received yet</h1><p>This link has expired or no UDID arrived. Start again from Vesper (Apple ID → Devices).</p>';
+    const script = back ? `<script>setTimeout(function(){location.replace(${JSON.stringify(back)})},1200)</script>` : '';
     return reply
       .header('Cache-Control', 'no-store')
       .type('text/html; charset=utf-8')
       .send(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Vesper UDID</title><style>
 body{font:16px/1.5 -apple-system,system-ui,Segoe UI,sans-serif;margin:0;padding:max(24px,env(safe-area-inset-top)) 20px 40px;background:#0b090a;color:#f4f1fa;max-width:640px;margin-inline:auto}
 h1{font-size:24px;margin:8px 0 4px}p{color:#b3aec0}.udid{font:600 20px/1.4 ui-monospace,Menlo,Consolas,monospace;color:#f4f1fa;background:#1c1a21;padding:16px;border-radius:12px;word-break:break-all;user-select:all;-webkit-user-select:all}.muted{font-size:14px;color:#8a8e9c}
-</style></head><body>${body}</body></html>`);
+.btn{display:inline-block;margin-top:8px;padding:12px 20px;border-radius:999px;background:#3b82f6;color:#fff;text-decoration:none;font-weight:600}
+</style></head><body>${body}${script}</body></html>`);
   });
 }
