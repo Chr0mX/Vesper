@@ -155,25 +155,29 @@ export function registerUdidRoutes(app: FastifyInstance, ctx: AppContext) {
     const ready = row && row.received_at !== null && row.expires_at + TTL_MS > now();
     const name = ready ? marketingName(row!.product ?? null) : null;
     const base = origin(req);
-    // The Vesper tab is waiting on the server, so once the UDID is here, return to it. A page
-    // that is only shown here cannot relaunch an installed home-screen app; this returns to the
-    // same address, which opens Vesper in whichever browser or app is the default for it.
+    // The Vesper tab is waiting on the server; this page only confirms the result and sends the
+    // user back to it by hand. An installed home-screen app cannot be relaunched from a web page.
     const back = ready && base ? `${base}/` : null;
+    const steps = ['Find Vesper', 'Open', 'Auto-fill Device ID', 'Complete'];
     const body = ready
-      ? `<h1>UDID received</h1><p>Returning to Vesper. If nothing happens, use the button below.</p>
+      ? `<h1>Device ID retrieved successfully!</h1>
+<p>Your Device ID has been saved and is ready for registration.</p>
 <p class="udid">${esc(String(row.udid))}</p>
 <p class="muted">${esc(name ?? String(row.product ?? ''))}${row.version ? ` · iOS ${esc(String(row.version))}` : ''}</p>
-${back ? `<p><a class="btn" href="${esc(back)}">Back to Vesper</a></p>` : ''}
+<section class="next"><h2>Next step</h2><p>Go back to Vesper to continue your registration. The Device ID fills in by itself.</p>
+${back ? `<p><a class="btn" href="${esc(back)}">Back to Vesper</a></p>` : ''}</section>
+<section><h2>How to continue</h2><ol class="steps">${steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol></section>
 <p class="muted">The profile only read the UDID and installed nothing. You can remove it under Settings → General → VPN &amp; Device Management.</p>`
       : '<h1>Nothing received yet</h1><p>This link has expired or no UDID arrived. Start again from Vesper (Apple ID → Devices).</p>';
-    const script = back ? `<script>setTimeout(function(){location.replace(${JSON.stringify(back)})},1200)</script>` : '';
     return reply
       .header('Cache-Control', 'no-store')
       .type('text/html; charset=utf-8')
       .send(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Vesper UDID</title><style>
 body{font:16px/1.5 -apple-system,system-ui,Segoe UI,sans-serif;margin:0;padding:max(24px,env(safe-area-inset-top)) 20px 40px;background:#0b090a;color:#f4f1fa;max-width:640px;margin-inline:auto}
-h1{font-size:24px;margin:8px 0 4px}p{color:#b3aec0}.udid{font:600 20px/1.4 ui-monospace,Menlo,Consolas,monospace;color:#f4f1fa;background:#1c1a21;padding:16px;border-radius:12px;word-break:break-all;user-select:all;-webkit-user-select:all}.muted{font-size:14px;color:#8a8e9c}
-.btn{display:inline-block;margin-top:8px;padding:12px 20px;border-radius:999px;background:#3b82f6;color:#fff;text-decoration:none;font-weight:600}
-</style></head><body>${body}${script}</body></html>`);
+h1{font-size:24px;margin:8px 0 4px}h2{font-size:15px;font-weight:600;margin:24px 0 8px;color:#f4f1fa}p{color:#b3aec0}.udid{font:600 18px/1.4 ui-monospace,Menlo,Consolas,monospace;color:#f4f1fa;background:#1c1a21;padding:16px;border-radius:16px;word-break:break-all;user-select:all;-webkit-user-select:all;border:1px solid #2a2731}.muted{font-size:14px;color:#8a8e9c}
+.next{background:#141217;border:1px solid #2a2731;border-radius:16px;padding:16px;margin-top:20px}.next h2{margin-top:0}
+.btn{display:inline-block;margin-top:8px;padding:14px 22px;border-radius:999px;background:linear-gradient(135deg,#103b89,#422eab 55%,#6b35c9);color:#fff;text-decoration:none;font-weight:600}
+.steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(4,1fr);gap:8px;text-align:center;font-size:13px;color:#b3aec0}.steps li{counter-increment:s;padding:12px 4px;border-radius:12px;background:#141217;border:1px solid #2a2731}.steps li::before{content:counter(s);display:block;margin:0 auto 6px;width:28px;height:28px;line-height:28px;border-radius:50%;background:#422eab;color:#fff;font-weight:700}
+</style></head><body>${body}</body></html>`);
   });
 }

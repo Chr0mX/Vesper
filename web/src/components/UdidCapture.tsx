@@ -13,6 +13,9 @@ interface UdidStart {
   profileUrl: string;
   expiresAt: number;
 }
+interface Pending extends UdidStart {
+  downloading: boolean;
+}
 interface UdidState {
   received: boolean;
   udid: string | null;
@@ -31,13 +34,27 @@ function isIosSafari(): boolean {
   return /safari/i.test(ua) && !/crios|fxios|edgios|opios|duckduckgo|opr\/|line\/|fban|fbav|instagram|twitter/i.test(ua);
 }
 
+function readPending(): Pending | null {
+  const raw = sessionStorage.getItem(PENDING_KEY);
+  if (!raw) return null;
+  try {
+    const saved = JSON.parse(raw) as Pending;
+    if (saved.expiresAt > Date.now()) return saved;
+  } catch {
+    /* fall through: a damaged entry is dropped below */
+  }
+  sessionStorage.removeItem(PENDING_KEY);
+  return null;
+}
+
 /**
  * Asks the iPhone for its UDID through a one-time "Profile Service" configuration profile and
- * hands the answer back. On iOS outside Safari (Chrome, Firefox, an in-app browser), iOS refuses
- * to install a profile at all, so this offers a copyable link to open in Safari instead.
+ * hands the answer back. Steps: tap to generate the profile, proceed to iOS Settings (Safari
+ * installs it), then return here and the Device ID fills in by itself. On iOS outside Safari
+ * the profile cannot be installed, so this offers a copyable link to open in Safari instead.
  */
 export function UdidCapture({ onReceived }: { onReceived: (udid: string, product: string | null, modelName: string | null) => void }) {
-  const [req, setReq] = useState<UdidStart | null>(null);
+  const [req, setReq] = useState<Pending | null>(() => readPending());
   const [status, setStatus] = useState<'waiting' | 'expired' | 'failed'>('waiting');
   const [manual, setManual] = useState(false);
   const [manualUdid, setManualUdid] = useState('');
@@ -46,20 +63,6 @@ export function UdidCapture({ onReceived }: { onReceived: (udid: string, product
   const toast = useToast();
   const reqRef = useRef(req);
   reqRef.current = req;
-
-  // The profile flow leaves this page (Safari opens the profile, then the device answers and
-  // redirects back), so the pending request lives in sessionStorage and is picked up on return.
-  useEffect(() => {
-    const raw = sessionStorage.getItem(PENDING_KEY);
-    if (!raw) return;
-    try {
-      const saved = JSON.parse(raw) as UdidStart;
-      if (saved.expiresAt > Date.now()) setReq(saved);
-      else sessionStorage.removeItem(PENDING_KEY);
-    } catch {
-      sessionStorage.removeItem(PENDING_KEY);
-    }
-  }, []);
 
   const poll = async () => {
     const r = reqRef.current;
@@ -84,7 +87,7 @@ export function UdidCapture({ onReceived }: { onReceived: (udid: string, product
   };
 
   useEffect(() => {
-    if (!req) return;
+    if (!req?.downloading) return;
     const timer = window.setInterval(() => void poll(), 2000);
     // Switching back from Settings fires both of these; don't wait for the next tick.
     const onVisible = () => {
@@ -98,17 +101,31 @@ export function UdidCapture({ onReceived }: { onReceived: (udid: string, product
       window.removeEventListener('focus', onVisible);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [req]);
+  }, [req?.token, req?.downloading]);
 
-  const begin = () =>
+  const generate = () =>
     act.run(async () => {
       setStatus('waiting');
       setDone(null);
       const r = await post<UdidStart>('/api/udid');
-      sessionStorage.setItem(PENDING_KEY, JSON.stringify(r));
-      setReq(r);
-      window.location.assign(r.profileUrl);
+      const pending: Pending = { ...r, downloading: false };
+      sessionStorage.setItem(PENDING_KEY, JSON.stringify(pending));
+      setReq(pending);
     });
+
+  const proceed = () => {
+    if (!req) return;
+    const pending: Pending = { ...req, downloading: true };
+    sessionStorage.setItem(PENDING_KEY, JSON.stringify(pending));
+    setReq(pending);
+    window.location.assign(req.profileUrl);
+  };
+
+  const cancel = () => {
+    sessionStorage.removeItem(PENDING_KEY);
+    setReq(null);
+    setStatus('waiting');
+  };
 
   if (done) {
     return (
@@ -162,37 +179,38 @@ export function UdidCapture({ onReceived }: { onReceived: (udid: string, product
     );
   }
 
+  if (isIos() && !isIosSafari()) {
+    const here = window.location.href;
+    return (
+      <Note tone="warn" title="Open this page in Safari">
+        <p>iOS only installs a device-reading profile from Safari, not from this browser.</p>
+        <div className="form-actions">
+          <Button
+            type="button"
+            onClick={() => {
+              void navigator.clipboard.writeText(here).then(() => toast('Link copied — open it in Safari'), () => toast('Copy failed', 'danger'));
+            }}
+          >
+            <Icon name="copy" size={16} /> Copy this page's link
+          </Button>
+        </div>
+        <p className="muted">
+          Or{' '}
+          <button type="button" className="link" onClick={() => setManual(true)}>
+            enter the Device ID manually
+          </button>
+          .
+        </p>
+      </Note>
+    );
+  }
+
   if (!req) {
-    if (isIos() && !isIosSafari()) {
-      const here = window.location.href;
-      return (
-        <Note tone="warn" title="Open this page in Safari">
-          <p>iOS only installs a device-reading profile from Safari, not from this browser.</p>
-          <div className="form-actions">
-            <Button
-              type="button"
-              onClick={() => {
-                void navigator.clipboard.writeText(here).then(() => toast('Link copied — open it in Safari'), () => toast('Copy failed', 'danger'));
-              }}
-            >
-              <Icon name="copy" size={16} /> Copy this page's link
-            </Button>
-          </div>
-          <p className="muted">
-            Or{' '}
-            <button type="button" className="link" onClick={() => setManual(true)}>
-              enter the Device ID manually
-            </button>
-            .
-          </p>
-        </Note>
-      );
-    }
     return (
       <div className="udid-capture">
         <div className="udid-primary">
-          <Button type="button" block onClick={begin} pending={act.pending}>
-            <Icon name="settings" size={16} /> Proceed in iOS Settings
+          <Button type="button" block onClick={generate} pending={act.pending}>
+            <Icon name={act.pending ? 'refresh' : 'phone'} size={16} /> {act.pending ? 'Generating profile…' : 'Tap to Get Device ID'}
           </Button>
         </div>
         <p className="udid-helper">Installs a temporary Apple profile to read your Device ID. Takes about 30 seconds.</p>
@@ -202,10 +220,29 @@ export function UdidCapture({ onReceived }: { onReceived: (udid: string, product
           </button>
         </p>
         {act.error ? <p className="error">{act.error}</p> : null}
-        {status === 'expired' ? <Note tone="warn">That request expired. Try again below.</Note> : null}
+        {status === 'expired' ? <Note tone="warn">That request expired. Try again.</Note> : null}
       </div>
     );
   }
+
+  if (!req.downloading) {
+    return (
+      <div className="udid-capture">
+        <div className="udid-primary">
+          <Button type="button" block onClick={proceed}>
+            <Icon name="settings" size={16} /> Proceed in iOS Settings
+          </Button>
+        </div>
+        <p className="udid-helper">Safari asks to allow the profile. Then open Settings to install it, and come back to Vesper.</p>
+        <p className="udid-sublink">
+          <button type="button" className="link" onClick={cancel}>
+            Cancel
+          </button>
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div className="udid-banner" role="status">
       <div className="udid-banner-head">
@@ -221,7 +258,7 @@ export function UdidCapture({ onReceived }: { onReceived: (udid: string, product
         {status === 'expired' ? (
           <span>
             This request expired.{' '}
-            <button type="button" className="link" onClick={() => void begin()}>
+            <button type="button" className="link" onClick={() => void generate()}>
               Try again
             </button>
             , or{' '}
@@ -247,14 +284,7 @@ export function UdidCapture({ onReceived }: { onReceived: (udid: string, product
           >
             Copy link
           </button>
-          <button
-            type="button"
-            className="link"
-            onClick={() => {
-              sessionStorage.removeItem(PENDING_KEY);
-              setReq(null);
-            }}
-          >
+          <button type="button" className="link" onClick={cancel}>
             Cancel
           </button>
         </span>
