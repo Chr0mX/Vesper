@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { get, post } from '../lib/api';
 import { useAction } from '../lib/hooks';
 import { Icon } from './Icon';
-import { Button, CopyButton, Field, Note, useToast } from './ui';
+import { Button, Field, Note, useToast } from './ui';
 
 export const UDID_PATTERN = '[0-9A-Fa-f]{40}|[0-9A-Fa-f]{8}-[0-9A-Fa-f]{16}';
 const UDID_RE = new RegExp(`^(?:${UDID_PATTERN})$`);
@@ -93,21 +93,24 @@ export function UdidCapture({ onReceived }: { onReceived: (udid: string, product
   if (done) {
     return (
       <div className="udid-capture">
-        <span className="udid-done" title={done.udid}>
-          <Icon name="check" size={16} />
-          {done.label} (…{done.udid.slice(-6)})
-        </span>
-        <CopyButton text={done.udid} label="Copy UDID" />
-        <Button
+        <button
           type="button"
-          variant="ghost"
-          size="sm"
+          className="udid-done"
+          title={done.udid}
           onClick={() => {
-            setDone(null);
+            void navigator.clipboard.writeText(done.udid).then(() => toast('UDID copied'), () => toast('Copy failed', 'danger'));
           }}
         >
-          Use a different device
-        </Button>
+          <span className="udid-done-badge">
+            <Icon name="check" size={14} />
+          </span>
+          {done.label} (…{done.udid.slice(-6)})
+        </button>
+        <p className="udid-sublink">
+          <button type="button" className="link" onClick={() => setDone(null)}>
+            Use a different device
+          </button>
+        </p>
       </div>
     );
   }
@@ -167,10 +170,12 @@ export function UdidCapture({ onReceived }: { onReceived: (udid: string, product
     }
     return (
       <div className="udid-capture">
-        <Button type="button" onClick={begin} pending={act.pending}>
-          <Icon name="phone" size={16} /> Find my device automatically
-        </Button>
-        <p className="muted">
+        <div className="udid-primary">
+          <Button type="button" block onClick={begin} pending={act.pending}>
+            <Icon name="phone" size={16} /> Find my device automatically
+          </Button>
+        </div>
+        <p className="udid-sublink">
           <button type="button" className="link" onClick={() => setManual(true)}>
             <Icon name="key" size={14} /> Enter Device ID manually instead
           </button>
