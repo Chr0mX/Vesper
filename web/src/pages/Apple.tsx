@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { del, errorMessage, post, put } from '../lib/api';
 import { date, dateTime, relative } from '../lib/format';
-import { useAction, useApi, useDocumentTitle } from '../lib/hooks';
+import { useAction, useApi, useDocumentTitle, type Loaded } from '../lib/hooks';
 import { Link, navigate, useParams } from '../lib/router';
 import type { AnisetteUserStatus, AppleAccount, AppleAppId, AppleCertificate, AppleDevice, AppleLoginResult, AppleTeam, Ipa, ProvisionResult } from '../lib/types';
 import { Icon } from '../components/Icon';
@@ -189,7 +189,8 @@ function AnisettePanel() {
  * a free account), then starts the job directly. For your own imported certificate and profile, use
  * the Sign page instead.
  */
-function SignWithAppleId({ account, devices }: { account: AppleAccount; devices: AppleDevice[] }) {
+function SignWithAppleId({ account, devicesApi }: { account: AppleAccount; devicesApi: Loaded<AppleDevice[]> }) {
+  const devices = devicesApi.data ?? [];
   const ipas = useApi<Ipa[]>('/api/ipas');
   const [ipaId, setIpaId] = useState<number | null>(null);
   const [udid, setUdid] = useState('');
@@ -197,6 +198,7 @@ function SignWithAppleId({ account, devices }: { account: AppleAccount; devices:
   const [dist, setDist] = useState<'adhoc' | 'development'>('adhoc');
   const [step, setStep] = useState('');
   const run = useAction();
+  const enroll = useAction();
   const toast = useToast();
 
   useEffect(() => {
@@ -205,6 +207,14 @@ function SignWithAppleId({ account, devices }: { account: AppleAccount; devices:
   useEffect(() => {
     if (!udid && devices.length === 1) setUdid(devices[0].udid);
   }, [devices, udid]);
+
+  const registerFound = (foundUdid: string, product: string | null, modelName: string | null) =>
+    enroll.run(async () => {
+      const d = await post<AppleDevice>(`/api/apple/accounts/${account.id}/devices`, { name: modelName ?? product ?? undefined, udid: foundUdid });
+      devicesApi.reload();
+      setUdid(d.udid);
+      toast('iPhone registered');
+    });
 
   const ipa = ipas.data?.find((i) => i.id === ipaId);
   const paid = account.teamType !== null && account.teamType !== 'free';
@@ -274,7 +284,11 @@ function SignWithAppleId({ account, devices }: { account: AppleAccount; devices:
             )}
           </Field>
         ) : (
-          <Note tone="warn">No iPhone is registered with this Apple ID yet. Register one above first.</Note>
+          <div className="panel panel-body form">
+            <p className="muted">No iPhone is registered with this Apple ID yet — get it first, the rest of this form needs it.</p>
+            <UdidCapture onReceived={registerFound} />
+            <ErrorNote error={enroll.error} />
+          </div>
         )}
         {paid ? (
           <Field label="Install type" help="Ad Hoc is Apple's own over-the-air method and lasts up to a year. It is new and untried against Apple. If it fails, switch to Development.">
@@ -507,7 +521,8 @@ export function AppleAccountPage() {
 
               {active && account.teamId ? (
                 <>
-                  <Section title="Devices" hint="Devices registered with the team. A development profile only installs on these.">
+                  <SignWithAppleId account={account} devicesApi={devices} />
+                  <Section title="Devices" hint="Devices registered with the team. A development profile only installs on these. The Sign section above already captures a device's UDID for you when none is registered yet.">
                     <div className="panel panel-body form">
                       <UdidCapture
                         onReceived={(u, product, modelName) => {
@@ -575,7 +590,6 @@ export function AppleAccountPage() {
                       )}
                     </Async>
                   </Section>
-                  <SignWithAppleId account={account} devices={devices.data ?? []} />
                   <Section title="App IDs">
                     <Async value={appIds} empty={(l) => (l.length ? null : <Empty title="No App IDs" />)}>
                       {(list) => (

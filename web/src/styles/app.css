@@ -8,8 +8,8 @@ html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
   /* Safari ties the pinch-zoom gesture to the root element; setting touch-action on body
-     alone does not reliably suppress it there, so both need it. */
-  touch-action: pan-x pan-y;
+     alone does not reliably suppress it there, so both need it. Vertical-only: see body. */
+  touch-action: pan-y;
 }
 html,
 body {
@@ -28,8 +28,11 @@ body {
   /* Scrolling a long page with two fingers (or a slipped thumb) can register as a pinch and
      zoom the page out. Restricting native touch gestures to panning stops that without
      disabling zoom outright (touch-action has no effect on iOS's system Zoom accessibility
-     feature, which is OS-level, not a page gesture). */
-  touch-action: pan-x pan-y;
+     feature, which is OS-level, not a page gesture). pan-x is deliberately left out: no page
+     has horizontal content, so allowing it only let a stray sideways touch drag the whole
+     page and rubber-band off the edge. A container that does scroll horizontally (.table-wrap)
+     re-enables it for just itself. */
+  touch-action: pan-y;
 }
 #root {
   min-height: 100dvh;
@@ -459,6 +462,8 @@ button.row {
   border: 1px solid var(--border);
   border-radius: var(--r-lg);
   -webkit-overflow-scrolling: touch;
+  /* The page-wide touch-action is pan-y only; this is the one place horizontal scroll is real. */
+  touch-action: pan-x pan-y;
 }
 table.data {
   width: 100%;
