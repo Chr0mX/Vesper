@@ -9,6 +9,8 @@ import { sha256Hex } from '../security/passwords.js';
 import { buildXmlPlist, parsePlistDict } from '../util/plist.js';
 import { now } from '../db.js';
 import { publicOrigin } from './jobs.js';
+import { signMobileconfig } from '../apple/mobileconfig-sign.js';
+import { marketingName } from '../apple/model-names.js';
 
 /**
  * Reading a device's UDID without a computer. iOS can install a "Profile Service" profile that
@@ -26,7 +28,7 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
  * The signature is not verified: the token in the address is what authorises the answer, and the
  * value is only offered to the user who asked for it, who still has to register the device.
  */
-export function extractDeviceAttributes(body: Buffer): { udid: string; product: string | null; version: string | null } {
+export function extractDeviceAttributes(body: Buffer): { udid: string; product: string | null; version: string | null; imei: string | null; iccid: string | null; serial: string | null } {
   const text = body.toString('latin1');
   const start = text.indexOf('<?xml');
   const end = text.indexOf('</plist>', start);
@@ -35,7 +37,15 @@ export function extractDeviceAttributes(body: Buffer): { udid: string; product: 
   const udid = typeof dict.UDID === 'string' ? dict.UDID.trim() : '';
   if (!UDID.test(udid)) throw new Error('The answer contains no valid UDID');
   const short = (v: unknown) => (typeof v === 'string' && /^[\w .,()-]{1,40}$/.test(v) ? v : null);
-  return { udid: udid.toUpperCase(), product: short(dict.PRODUCT), version: short(dict.VERSION) };
+  return {
+    udid: udid.toUpperCase(),
+    product: short(dict.PRODUCT),
+    version: short(dict.VERSION),
+    // Wi-Fi-only iPads and eSIM-only phones legitimately omit these; null here means "not reported", not a parse failure.
+    imei: short(dict.IMEI),
+    iccid: short(dict.ICCID),
+    serial: short(dict.SERIAL),
+  };
 }
 
 export function registerUdidRoutes(app: FastifyInstance, ctx: AppContext) {
@@ -65,7 +75,18 @@ export function registerUdidRoutes(app: FastifyInstance, ctx: AppContext) {
     const token = params(req).token ?? '';
     const row = /^[A-Za-z0-9_-]{40,60}$/.test(token) ? db.get('SELECT * FROM udid_requests WHERE token_hash = ? AND user_id = ?', sha256Hex(token), user.id) : undefined;
     if (!row) throw notFound('UDID request');
-    return { received: row.received_at !== null, udid: row.udid ?? null, product: row.product ?? null, version: row.version ?? null, expiresAt: row.expires_at, expired: row.expires_at <= now() && row.received_at === null };
+    return {
+      received: row.received_at !== null,
+      udid: row.udid ?? null,
+      product: row.product ?? null,
+      modelName: marketingName(row.product ?? null),
+      version: row.version ?? null,
+      imei: row.imei ?? null,
+      iccid: row.iccid ?? null,
+      serial: row.serial ?? null,
+      expiresAt: row.expires_at,
+      expired: row.expires_at <= now() && row.received_at === null,
+    };
   });
 
   // ------------------------------------------------- the iPhone (no session)
@@ -78,21 +99,23 @@ export function registerUdidRoutes(app: FastifyInstance, ctx: AppContext) {
     if (!base) throw conflict('Open this address over HTTPS');
     const h = crypto.createHash('sha256').update(`udid${token}`).digest('hex');
     const uuid = `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`.toUpperCase();
-    const profile = buildXmlPlist({
-      PayloadContent: { URL: `${base}/udid/receive/${token}`, DeviceAttributes: ['UDID', 'PRODUCT', 'VERSION'] },
-      PayloadDescription: 'Sends this device’s UDID to your Vesper server once. Nothing is installed or changed.',
+    const profile = Buffer.from(buildXmlPlist({
+      PayloadContent: { URL: `${base}/udid/receive/${token}`, DeviceAttributes: ['UDID', 'PRODUCT', 'VERSION', 'IMEI', 'ICCID', 'SERIAL'] },
+      PayloadDescription: 'Reads this device’s UDID (and, if present, IMEI/ICCID/serial number) to register it. Nothing else is accessed or changed, and this profile removes itself automatically once that is done.',
       PayloadDisplayName: 'Vesper: read this device’s UDID',
       PayloadIdentifier: `org.vesper.udid.${h.slice(0, 16)}`,
       PayloadOrganization: 'Vesper',
       PayloadType: 'Profile Service',
       PayloadUUID: uuid,
       PayloadVersion: 1,
-    });
+    }));
+    const ca = ctx.tls.caMaterial();
+    const body = ca ? signMobileconfig(profile, ca) : profile;
     return reply
       .header('Content-Type', 'application/x-apple-aspen-config')
       .header('Content-Disposition', 'attachment; filename="vesper-udid.mobileconfig"')
       .header('Cache-Control', 'no-store')
-      .send(Buffer.from(profile));
+      .send(body);
   });
 
   // The device posts a signed message with a content type Fastify has no parser for.
@@ -110,7 +133,17 @@ export function registerUdidRoutes(app: FastifyInstance, ctx: AppContext) {
       } catch (e) {
         return reply.code(400).type('text/plain').send((e as Error).message);
       }
-      db.run('UPDATE udid_requests SET received_at = ?, udid = ?, product = ?, version = ? WHERE token_hash = ? AND received_at IS NULL', now(), attrs.udid, attrs.product, attrs.version, row.token_hash);
+      db.run(
+        'UPDATE udid_requests SET received_at = ?, udid = ?, product = ?, version = ?, imei = ?, iccid = ?, serial = ? WHERE token_hash = ? AND received_at IS NULL',
+        now(),
+        attrs.udid,
+        attrs.product,
+        attrs.version,
+        attrs.imei,
+        attrs.iccid,
+        attrs.serial,
+        row.token_hash,
+      );
       // iOS expects a 301 and opens the address in Safari.
       return reply.code(301).header('Location', `${base}/udid/result/${token}`).send();
     });
@@ -120,10 +153,11 @@ export function registerUdidRoutes(app: FastifyInstance, ctx: AppContext) {
     const token = params(req).token ?? '';
     const row = /^[A-Za-z0-9_-]{40,60}$/.test(token) ? db.get('SELECT * FROM udid_requests WHERE token_hash = ?', sha256Hex(token)) : undefined;
     const ready = row && row.received_at !== null && row.expires_at + TTL_MS > now();
+    const name = ready ? marketingName(row!.product ?? null) : null;
     const body = ready
       ? `<h1>Your UDID</h1><p>Press and hold the number, choose Copy, or go back to Vesper: it fills in by itself.</p>
 <p class="udid">${esc(String(row.udid))}</p>
-<p class="muted">${esc(String(row.product ?? ''))}${row.version ? ` · iOS ${esc(String(row.version))}` : ''}</p>
+<p class="muted">${esc(name ?? String(row.product ?? ''))}${row.version ? ` · iOS ${esc(String(row.version))}` : ''}</p>
 <p class="muted">The profile only read the UDID and installed nothing. You can remove it under Settings → General → VPN &amp; Device Management.</p>`
       : '<h1>Nothing received yet</h1><p>This link has expired or no UDID arrived. Start again from Vesper (Apple ID → Devices).</p>';
     return reply

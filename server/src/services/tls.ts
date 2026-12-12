@@ -178,6 +178,12 @@ export class TlsService {
     return fs.existsSync(this.file('ca.crt')) ? fs.readFileSync(this.file('ca.crt'), 'utf8') : null;
   }
 
+  /** The local CA's own certificate and private key, for signing things other than the server's TLS certificate (e.g. a CMS-signed profile). Only present in local-ca mode. */
+  caMaterial(): { certPem: string; keyPem: string } | null {
+    if (this.ctx.cfg.tls.mode !== 'local-ca' || !fs.existsSync(this.file('ca.crt')) || !fs.existsSync(this.file('ca.key.vsv'))) return null;
+    return { certPem: fs.readFileSync(this.file('ca.crt'), 'utf8'), keyPem: this.ctx.vault.readFile(this.file('ca.key.vsv'), CA_KEY_PURPOSE).toString('utf8') };
+  }
+
   caDer(): Buffer | null {
     const pem = this.caPem();
     return pem ? Buffer.from(forge.asn1.toDer(forge.pki.certificateToAsn1(forge.pki.certificateFromPem(pem))).getBytes(), 'binary') : null;

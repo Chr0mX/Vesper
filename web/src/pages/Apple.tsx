@@ -5,7 +5,7 @@ import { useAction, useApi, useDocumentTitle } from '../lib/hooks';
 import { Link, navigate, useParams } from '../lib/router';
 import type { AnisetteUserStatus, AppleAccount, AppleAppId, AppleCertificate, AppleDevice, AppleLoginResult, AppleTeam, Ipa, ProvisionResult } from '../lib/types';
 import { Icon } from '../components/Icon';
-import { UdidCapture } from '../components/UdidCapture';
+import { UdidCapture, UDID_PATTERN } from '../components/UdidCapture';
 import {
   Async,
   Badge,
@@ -23,7 +23,6 @@ import {
   type Tone,
 } from '../components/ui';
 
-const UDID_PATTERN = '[0-9A-Fa-f]{40}|[0-9A-Fa-f]{8}-[0-9A-Fa-f]{16}';
 
 function accountTone(status: string): Tone {
   return status === 'active' ? 'ok' : status === 'expired' ? 'warn' : status === 'error' ? 'danger' : 'neutral';
@@ -511,10 +510,9 @@ export function AppleAccountPage() {
                   <Section title="Devices" hint="Devices registered with the team. A development profile only installs on these.">
                     <div className="panel panel-body form">
                       <UdidCapture
-                        onReceived={(u, product) => {
+                        onReceived={(u, product, modelName) => {
                           setUdid(u);
-                          if (!deviceName.trim() && product) setDeviceName(product);
-                          toast('UDID received from the iPhone');
+                          if (!deviceName.trim() && (modelName ?? product)) setDeviceName((modelName ?? product)!);
                         }}
                       />
                     </div>

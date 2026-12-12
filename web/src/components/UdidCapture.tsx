@@ -1,8 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { get, post } from '../lib/api';
 import { useAction } from '../lib/hooks';
 import { Icon } from './Icon';
-import { Button, ErrorNote, Note, useToast } from './ui';
+import { Button, CopyButton, Field, Note, useToast } from './ui';
+
+export const UDID_PATTERN = '[0-9A-Fa-f]{40}|[0-9A-Fa-f]{8}-[0-9A-Fa-f]{16}';
+const UDID_RE = new RegExp(`^(?:${UDID_PATTERN})$`);
 
 interface UdidStart {
   token: string;
@@ -13,69 +16,179 @@ interface UdidState {
   received: boolean;
   udid: string | null;
   product: string | null;
+  modelName: string | null;
   version: string | null;
   expired: boolean;
 }
 
-/** Asks the iPhone for its UDID through a one-time configuration profile and hands the answer back. */
-export function UdidCapture({ onReceived }: { onReceived: (udid: string, product: string | null) => void }) {
+/** All iOS browsers run on WebKit, so a UA token is as reliable a check as any: Safari installs a .mobileconfig, Chrome/Firefox/an in-app browser (Telegram, Discord, …) on iOS cannot. */
+function isIos(): boolean {
+  return /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+function isIosSafari(): boolean {
+  const ua = navigator.userAgent;
+  return /safari/i.test(ua) && !/crios|fxios|edgios|opios|duckduckgo|opr\/|line\/|fban|fbav|instagram|twitter/i.test(ua);
+}
+
+/**
+ * Asks the iPhone for its UDID through a one-time "Profile Service" configuration profile and
+ * hands the answer back. On iOS outside Safari (Chrome, Firefox, an in-app browser), iOS refuses
+ * to install a profile at all, so this offers a copyable link to open in Safari instead.
+ */
+export function UdidCapture({ onReceived }: { onReceived: (udid: string, product: string | null, modelName: string | null) => void }) {
   const [req, setReq] = useState<UdidStart | null>(null);
   const [status, setStatus] = useState<'waiting' | 'expired' | 'failed'>('waiting');
+  const [manual, setManual] = useState(false);
+  const [manualUdid, setManualUdid] = useState('');
+  const [done, setDone] = useState<{ udid: string; label: string } | null>(null);
   const act = useAction();
   const toast = useToast();
+  const reqRef = useRef(req);
+  reqRef.current = req;
+
+  const poll = async () => {
+    const r = reqRef.current;
+    if (!r) return;
+    try {
+      const s = await get<UdidState>(`/api/udid/${r.token}`);
+      if (reqRef.current !== r) return;
+      if (s.received && s.udid) {
+        const label = s.modelName ?? s.product ?? 'Device';
+        setDone({ udid: s.udid, label });
+        setReq(null);
+        onReceived(s.udid, s.product, s.modelName);
+        toast(`${label} found`);
+      } else if (s.expired || Date.now() > r.expiresAt) {
+        setStatus('expired');
+      }
+    } catch {
+      setStatus('failed');
+    }
+  };
 
   useEffect(() => {
     if (!req) return;
-    let stopped = false;
-    const tick = async () => {
-      try {
-        const s = await get<UdidState>(`/api/udid/${req.token}`);
-        if (stopped) return;
-        if (s.received && s.udid) {
-          stopped = true;
-          onReceived(s.udid, s.product);
-          setReq(null);
-        } else if (s.expired || Date.now() > req.expiresAt) {
-          stopped = true;
-          setStatus('expired');
-        }
-      } catch {
-        if (!stopped) setStatus('failed');
-      }
+    const timer = window.setInterval(() => void poll(), 2000);
+    // Switching back from Settings fires both of these; don't wait for the next tick.
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void poll();
     };
-    const timer = window.setInterval(() => void tick(), 2000);
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
     return () => {
-      stopped = true;
       window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
     };
-  }, [req, onReceived]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [req]);
 
   const begin = () =>
     act.run(async () => {
       setStatus('waiting');
+      setDone(null);
       setReq(await post<UdidStart>('/api/udid'));
     });
 
-  if (!req) {
+  if (done) {
     return (
-      <div className="form-actions">
-        <Button type="button" onClick={begin} pending={act.pending}>
-          <Icon name="phone" size={16} /> Get UDID from an iPhone
+      <div className="udid-capture">
+        <span className="udid-done" title={done.udid}>
+          <Icon name="check" size={16} />
+          {done.label} (…{done.udid.slice(-6)})
+        </span>
+        <CopyButton text={done.udid} label="Copy UDID" />
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            setDone(null);
+          }}
+        >
+          Use a different device
         </Button>
-        <ErrorNote error={act.error} />
-        {status === 'expired' ? <Note tone="warn">That request expired. Start a new one.</Note> : null}
+      </div>
+    );
+  }
+
+  if (manual) {
+    return (
+      <div className="udid-capture">
+        <Field label="Device ID (UDID)" help="Finder or Apple Configurator shows it for a connected device.">
+          {(p) => <input className="input" {...p} pattern={UDID_PATTERN} autoCapitalize="characters" spellCheck={false} value={manualUdid} onChange={(e) => setManualUdid(e.target.value)} />}
+        </Field>
+        <div className="form-actions">
+          <Button
+            type="button"
+            disabled={!UDID_RE.test(manualUdid.trim())}
+            onClick={() => {
+              const u = manualUdid.trim().toUpperCase();
+              setManual(false);
+              setManualUdid('');
+              onReceived(u, null, null);
+            }}
+          >
+            Use this ID
+          </Button>
+          <Button type="button" variant="ghost" onClick={() => setManual(false)}>
+            Cancel
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!req) {
+    if (isIos() && !isIosSafari()) {
+      const here = window.location.href;
+      return (
+        <Note tone="warn" title="Open this page in Safari">
+          <p>iOS only installs a device-reading profile from Safari, not from this browser.</p>
+          <div className="form-actions">
+            <Button
+              type="button"
+              onClick={() => {
+                void navigator.clipboard.writeText(here).then(() => toast('Link copied — open it in Safari'), () => toast('Copy failed', 'danger'));
+              }}
+            >
+              <Icon name="copy" size={16} /> Copy this page's link
+            </Button>
+          </div>
+          <p className="muted">
+            Or{' '}
+            <button type="button" className="link" onClick={() => setManual(true)}>
+              enter the Device ID manually
+            </button>
+            .
+          </p>
+        </Note>
+      );
+    }
+    return (
+      <div className="udid-capture">
+        <Button type="button" onClick={begin} pending={act.pending}>
+          <Icon name="phone" size={16} /> Find my device automatically
+        </Button>
+        <p className="muted">
+          <button type="button" className="link" onClick={() => setManual(true)}>
+            <Icon name="key" size={14} /> Enter Device ID manually instead
+          </button>
+        </p>
+        {act.error ? <p className="error">{act.error}</p> : null}
+        {status === 'expired' ? <Note tone="warn">That request expired. Try again below.</Note> : null}
       </div>
     );
   }
   return (
-    <Note title="Install the profile on the iPhone">
+    <Note title="Profile downloaded!" tone={status === 'failed' ? 'danger' : 'info'}>
       <ol>
-        <li>
-          Open this link in <strong>Safari</strong> on the iPhone: <code>{req.profileUrl}</code>
-        </li>
-        <li>Allow the download, then open Settings and choose Profile Downloaded, then Install.</li>
-        <li>This page fills in the UDID by itself. The profile only reports the UDID, model and iOS version and leaves nothing behind that you need to keep.</li>
+        <li>Open the Settings app, tap Profile Downloaded (or go to General → VPN &amp; Device Management), then tap Install.</li>
+        <li>Your Device ID fills in by itself when you come back here.</li>
       </ol>
+      <p className="muted">
+        Link, if it didn't open on its own: <code>{req.profileUrl}</code>
+      </p>
       <div className="form-actions">
         <Button
           type="button"
@@ -89,7 +202,25 @@ export function UdidCapture({ onReceived }: { onReceived: (udid: string, product
           Cancel
         </Button>
       </div>
-      {status === 'expired' ? <p>This request expired. Cancel and start a new one.</p> : status === 'failed' ? <p>Lost contact with the server; still trying.</p> : <p>Waiting for the iPhone…</p>}
+      {status === 'expired' ? (
+        <p>
+          This request expired.{' '}
+          <button type="button" className="link" onClick={() => void begin()}>
+            Try automatic detection again
+          </button>
+          , or{' '}
+          <button type="button" className="link" onClick={() => setManual(true)}>
+            enter it manually
+          </button>
+          .
+        </p>
+      ) : status === 'failed' ? (
+        <p>Lost contact with the server; still trying.</p>
+      ) : (
+        <p className="udid-waiting">
+          <span className="udid-dot" aria-hidden /> Waiting for the iPhone…
+        </p>
+      )}
     </Note>
   );
 }

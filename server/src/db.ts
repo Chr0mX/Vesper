@@ -311,6 +311,11 @@ const MIGRATIONS: string[] = [
     version TEXT
   );
   `,
+  `
+  ALTER TABLE udid_requests ADD COLUMN imei TEXT;
+  ALTER TABLE udid_requests ADD COLUMN iccid TEXT;
+  ALTER TABLE udid_requests ADD COLUMN serial TEXT;
+  `,
 ];
 
 export class Db {
