@@ -262,20 +262,10 @@ test('full API flow', async (t) => {
     }
   });
 
-  await t.test('install link serves a manifest without a session and expires', async () => {
-    const r = await user.json('POST', `/api/jobs/${jobId}/install`);
-    assert.match(r.itmsUrl, /^itms-services:\/\/\?action=download-manifest&url=https%3A%2F%2Fvesper\.test%2Finstall%2F/);
-    const manifestPath = new URL(r.manifestUrl).pathname;
-    const m = await anon.call('GET', manifestPath);
-    assert.equal(m.statusCode, 200);
-    const plist = parsePlistDict(m.body) as any;
-    assert.equal(plist.items[0].metadata['bundle-identifier'], 'com.example.vesper.test');
-    assert.match(plist.items[0].assets[0].url, /^https:\/\/vesper\.test\/install\/.+\/app\.ipa$/);
-    const ipa = await anon.call('GET', manifestPath.replace('manifest.plist', 'app.ipa'));
-    assert.equal(ipa.statusCode, 200);
-    (ctx as AppContext).db.run('UPDATE install_tokens SET expires_at = 0');
-    assert.equal((await anon.call('GET', manifestPath)).statusCode, 410);
-    assert.equal((await anon.call('GET', '/install/not-a-token/manifest.plist')).statusCode, 404);
+  await t.test('over-the-air install links are retired: creating one is refused', async () => {
+    // Free Apple accounts cannot install over the air, so the install-link route was removed.
+    assert.equal((await user.call('POST', `/api/jobs/${jobId}/install`)).statusCode, 404);
+    assert.equal((await user.call('GET', `/api/jobs/${jobId}/install-status`)).statusCode, 404);
   });
 
   await t.test('users cannot see each other\'s data', async () => {

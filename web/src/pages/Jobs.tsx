@@ -1,17 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { del, errorMessage, post, qs } from '../lib/api';
 import { bytes, dateTime, duration, relative, shortHash, time } from '../lib/format';
 import { useAction, useApi, useDocumentTitle } from '../lib/hooks';
 import { navigate, useParams, useSearchParams, Link } from '../lib/router';
 import { useSession } from '../lib/session';
-import { FINAL_STATUSES, PIPELINE, type Profile, type Job, type JobDetail, type JobStatus } from '../lib/types';
-import { Icon } from '../components/Icon';
+import { FINAL_STATUSES, PIPELINE, type Job, type JobDetail, type JobStatus } from '../lib/types';
 import {
   Async,
   Badge,
   Button,
   Check,
-  CopyButton,
   Details,
   DownloadButton,
   Empty,
@@ -130,95 +128,6 @@ function Steps({ job }: { job: Job }) {
   );
 }
 
-/** A dotted name that is not an IP address and not a typical local-network name. */
-function looksLikePublicName(host: string): boolean {
-  if (!host.includes('.') || /^[\d.]+$/.test(host) || host.includes(':')) return false;
-  return !/\.(local|lan|home|internal|localdomain)$/i.test(host);
-}
-
-function InstallPanel({ job }: { job: JobDetail }) {
-  const act = useAction();
-  const [link, setLink] = useState<{ itmsUrl: string; manifestUrl: string; expiresAt: number } | null>(null);
-  const profile = useApi<Profile>(`/api/profiles/${job.profileId}`);
-  const status = useApi<{ createdAt: number; expiresAt: number; manifestFetchedAt: number | null; ipaFetchedAt: number | null } | null>(link ? `/api/jobs/${job.id}/install-status` : null);
-  useEffect(() => {
-    if (!link) return;
-    const t = window.setInterval(() => status.reload(), 3000);
-    return () => window.clearInterval(t);
-  }, [link]);
-  // A finished job gets its install link right away; the link is private to the job's owner and expires.
-  const [autoTried, setAutoTried] = useState(false);
-  useEffect(() => {
-    if (autoTried || link || job.status !== 'completed') return;
-    setAutoTried(true);
-    void act.run(async () => setLink(await post(`/api/jobs/${job.id}/install`)));
-  }, [job.status, job.id, link, autoTried]);
-  return (
-    <Section id="install" title="Install on a device" hint="Open this page on the iPhone or iPad, in Safari or the home-screen app.">
-      <div className="panel panel-body">
-        <p className="muted">
-          {looksLikePublicName(window.location.hostname)
-            ? 'This page is open on a domain name. If that domain has a publicly trusted certificate, as it normally does behind a proxy, the iPhone needs nothing installed.'
-            : 'The address you opened this page on is not a public domain name, so the iPhone must trust this server’s own certificate first (Settings, Device trust page). Opening Vesper through your domain avoids that.'}{' '}
-          The app’s profile must include the device (or be an enterprise profile). An install link works for a limited time.
-        </p>
-        {profile.data ? (
-          profile.data.provisionsAllDevices ? (
-            <p className="muted">This profile works on any device.</p>
-          ) : (
-            <Details summary={`Devices in this profile (${profile.data.devices.length})`}>
-              <p className="faint">The iPhone's UDID must be one of these. If it is missing, register it under Apple ID → Devices, then sign again: a profile made earlier does not gain devices added later.</p>
-              {profile.data.devices.length ? (
-                <ul>
-                  {profile.data.devices.map((d) => (
-                    <li key={d}>
-                      <code>{d}</code>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <Note tone="danger">No device is registered in this profile, so it cannot be installed on any iPhone.</Note>
-              )}
-            </Details>
-          )
-        ) : null}
-        {link ? (
-          <>
-            <a className="btn primary" href={link.itmsUrl}>
-              <Icon name="download" size={18} />
-              Install {job.report?.app?.name ?? 'the app'}
-            </a>
-            <Note tone={status.data?.ipaFetchedAt ? 'ok' : status.data?.manifestFetchedAt ? 'warn' : 'info'} title="What the iPhone has fetched">
-              <ul>
-                <li>Install file (manifest): {status.data?.manifestFetchedAt ? `fetched at ${time(status.data.manifestFetchedAt)}` : 'not fetched yet'}</li>
-                <li>The app itself: {status.data?.ipaFetchedAt ? `download started at ${time(status.data.ipaFetchedAt)}` : 'not requested yet'}</li>
-              </ul>
-              {!status.data?.manifestFetchedAt
-                ? 'Tap Install. If this stays "not fetched" after you tap, the phone could not reach this server at that address (check the domain, proxy and certificate).'
-                : !status.data?.ipaFetchedAt
-                  ? 'The phone got the manifest but never asked for the app. The address inside the manifest may be unreachable from the phone, or blocked by the proxy.'
-                  : 'The phone downloaded the app. If it still says it cannot install, the problem is the signature or profile, not the connection.'}
-            </Note>
-            <span className="faint">Link valid until {dateTime(link.expiresAt)}. After the prompt, the app appears on the home screen and downloads there.</span>
-            <Details summary="Link for another device">
-              <code>{link.itmsUrl}</code>
-              <div>
-                <CopyButton text={link.itmsUrl} label="Copy link" />
-              </div>
-            </Details>
-          </>
-        ) : (
-          <div>
-            <Button variant="primary" icon="link" pending={act.pending} onClick={() => act.run(async () => setLink(await post(`/api/jobs/${job.id}/install`)))}>
-              Create install link
-            </Button>
-          </div>
-        )}
-        <ErrorNote error={act.error} />
-      </div>
-    </Section>
-  );
-}
 
 function Report({ job }: { job: JobDetail }) {
   const r = job.report ?? {};
@@ -380,8 +289,6 @@ export function JobDetailPage() {
                 </div>
                 <ErrorNote error={act.error} />
               </div>
-
-              {j.hasOutput && own ? <InstallPanel job={j} /> : null}
 
               {j.status === 'completed' && own ? (
                 <Section title="Device test" hint="Record whether the signed app installed and launched on a real device.">
