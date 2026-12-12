@@ -17,6 +17,7 @@ import {
   Empty,
   ErrorNote,
   Field,
+  KV,
   LinkButton,
   Messages,
   Note,
@@ -212,15 +213,50 @@ export function SignPage() {
   const ipaList = ipas.data ?? [];
   const visibleIpas = showAll ? ipaList : ipaList.slice(0, 8);
 
+  type StepKey = 'app' | 'signing' | 'changes' | 'review';
+  const hasChanges = can('tweak.use') || can('customize.use');
+  const steps: { key: StepKey; label: string; ready: boolean; missing: string }[] = [
+    { key: 'app', label: 'App', ready: selectedIpas.length > 0, missing: 'Select an IPA to continue.' },
+    { key: 'signing', label: 'Signing', ready: !!certId && !!profileId && !(pair?.problems.length), missing: 'Choose a certificate and a profile that match.' },
+    ...(hasChanges ? [{ key: 'changes' as const, label: 'Changes', ready: true, missing: '' }] : []),
+    { key: 'review', label: 'Review', ready: !blocked, missing: 'Fix the items above before signing.' },
+  ];
+  const [stepIndex, setStepIndex] = useState(0);
+  const current = steps[Math.min(stepIndex, steps.length - 1)];
+  const isLast = stepIndex >= steps.length - 1;
+  const changeCount = Object.values(custom).filter((v) => v !== undefined && v !== '' && v !== false).length + Object.keys(plist.set).length + plistDelete.split(/[\n,]/).filter((s) => s.trim()).length;
+  const certName = certs.data?.find((c) => c.id === certId)?.name;
+  const profileName = profiles.data?.find((p) => p.id === profileId)?.name;
+
   return (
     <>
-      <PageHeader title="Sign an app" subtitle="Choose the app, the signing identity and any changes. Signing continues on the server if you close the app." />
+      <PageHeader title="Sign an app" subtitle="Four steps: app, signing, changes, review. Signing continues on the server if you close the app." />
 
-      <QuickSign />
+      <nav className="step-bar" aria-label="Signing steps">
+        {steps.map((s, i) => {
+          const reachable = steps.slice(0, i).every((x) => x.ready);
+          return (
+            <button
+              key={s.key}
+              type="button"
+              className={`step${i === stepIndex ? ' on' : ''}${i < stepIndex ? ' done' : ''}`}
+              aria-current={i === stepIndex ? 'step' : undefined}
+              disabled={!reachable}
+              onClick={() => setStepIndex(i)}
+            >
+              <span className="step-num">{i < stepIndex ? '✓' : i + 1}</span>
+              <span>{s.label}</span>
+            </button>
+          );
+        })}
+      </nav>
 
-      <h2 className="faint" style={{ margin: 'var(--s-4) 0 0' }}>Advanced: your own certificate, tweaks and options</h2>
+      <Details summary="Quick sign: one app, one certificate and profile">
+        <QuickSign />
+      </Details>
 
-      <Section title="1. App" hint="Select several IPAs to sign them as a batch with the same settings.">
+      {current.key === 'app' ? (
+      <Section title="App" hint="Select several IPAs to sign them as a batch with the same settings.">
         {can('ipa.upload') ? (
           <Details summary="Upload a new IPA" open={ipas.data !== undefined && !ipaList.length}>
             <IpaUploader
@@ -266,8 +302,10 @@ export function SignPage() {
           )}
         </Async>
       </Section>
+      ) : null}
 
-      <Section title="2. Certificate and profile" hint={can('appleid.use') ? 'To sign with an Apple ID instead, create a certificate and profile from that Apple ID’s own page, then pick them here.' : undefined}>
+      {current.key === 'signing' ? (
+      <Section title="Certificate and profile" hint={can('appleid.use') ? 'To sign with an Apple ID instead, create a certificate and profile from that Apple ID’s own page, then pick them here.' : undefined}>
         <div className="panel panel-body">
           <Async value={certs} empty={(l) => (l.length ? null : <Empty title="No certificate available" action={<LinkButton to="/certificates">Certificates</LinkButton>} />)}>
             {(list) => (
@@ -327,9 +365,12 @@ export function SignPage() {
           {pair && !pair.problems.length && !pair.warnings.length ? <Note tone="ok">The certificate and profile match{targetBundle ? ` and cover ${targetBundle}` : ''}.</Note> : null}
         </div>
       </Section>
+      ) : null}
 
+      {current.key === 'changes' ? (
+      <>
       {can('tweak.use') ? (
-        <Section title="3. Tweaks" hint="Optional. Injected before signing.">
+        <Section title="Tweaks" hint="Optional. Injected before signing.">
           <div className="panel panel-body">
             <Async value={tweakList} empty={(d) => (d.tweaks.some((t) => t.kind !== 'runtime') ? null : <p className="faint">No tweaks uploaded. <Link to="/tweaks">Add tweaks</Link></p>)}>
               {(d) => (
@@ -384,7 +425,7 @@ export function SignPage() {
       ) : null}
 
       {can('customize.use') ? (
-        <Section title={`${can('tweak.use') ? 4 : 3}. Customize`} hint="Optional. Changes apply to the signed copy only.">
+        <Section title="Customize" hint="Optional. Changes apply to the signed copy only.">
           <div className="panel panel-body">
             {selectedIpas.length > 1 ? <Note tone="info">The same changes apply to every IPA in the batch.</Note> : null}
             <div className="fields-2">
@@ -414,8 +455,26 @@ export function SignPage() {
           </div>
         </Section>
       ) : null}
+      </>
+      ) : null}
 
-      <Section title="Advanced">
+      {current.key === 'review' ? (
+      <>
+      <Section title="Review" hint="Check the choices, then start.">
+        <div className="panel panel-body">
+          <KV
+            items={[
+              ['Apps', selectedIpas.map((i) => i.label).join(', ') || '—'],
+              ['Certificate', certName ?? '—'],
+              ['Profile', profileName ?? '—'],
+              ['Tweaks', tweakIds.length ? String(tweakIds.length) : 'None'],
+              ['Changes', changeCount ? `${changeCount} set` : 'None'],
+            ]}
+          />
+        </div>
+      </Section>
+
+      <Section title="Advanced options" hint="Defaults are right for most apps.">
         <div className="panel panel-body">
           <div className="fields-2">
             <Field label="Code signature hashes" help="Automatic chooses by minimum iOS version.">
@@ -448,13 +507,28 @@ export function SignPage() {
         {anyEncrypted ? <Note tone="warn">An encrypted IPA is selected: the signed copy will not launch on devices without the purchase.</Note> : null}
         {daysUntil(certs.data?.find((c) => c.id === certId)?.notAfter) !== null && (daysUntil(certs.data?.find((c) => c.id === certId)?.notAfter) ?? 99) < 7 ? <Note tone="warn">The certificate expires within a week.</Note> : null}
         <ErrorNote error={submit.error} />
-        <div className="form-actions">
+      </div>
+      </>
+      ) : null}
+
+      <div className="step-footer">
+        {stepIndex > 0 ? (
+          <Button onClick={() => setStepIndex((i) => Math.max(0, i - 1))}>Back</Button>
+        ) : (
+          <span />
+        )}
+        {isLast ? (
           <Button variant="primary" icon="sign" pending={submit.pending} disabled={blocked} onClick={() => void start()}>
             {selectedIpas.length > 1 ? `Sign ${selectedIpas.length} apps` : 'Start signing'}
           </Button>
-        </div>
-        {!selectedIpas.length ? <p className="faint" style={{ textAlign: 'right' }}>Select an IPA to sign.</p> : null}
+        ) : (
+          <Button variant="primary" disabled={!current.ready} onClick={() => setStepIndex((i) => i + 1)}>
+            Next
+          </Button>
+        )}
       </div>
+      {!isLast && !current.ready ? <p className="faint step-hint">{current.missing}</p> : null}
+      {isLast && blocked ? <p className="faint step-hint">{current.missing}</p> : null}
     </>
   );
 }

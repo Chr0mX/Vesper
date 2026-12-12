@@ -941,6 +941,75 @@ input[type='radio'] {
   color: var(--info);
 }
 
+/* ------------------------------------------------------------ signing steps */
+
+.step-bar {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  gap: var(--s-2);
+  margin: var(--s-4) 0;
+}
+.step {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2);
+  min-height: var(--h-control);
+  padding: 0 var(--s-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-full);
+  background: var(--surface);
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--t-small);
+  font-weight: var(--w-semibold);
+  cursor: pointer;
+  transition: background var(--dur), border-color var(--dur), color var(--dur);
+}
+.step:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.step.on {
+  background: var(--primary-bg);
+  border-color: transparent;
+  color: var(--primary-text);
+}
+.step.done {
+  color: var(--ok);
+  border-color: var(--ok);
+}
+.step-num {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--r-full);
+  background: var(--surface-2);
+  font-size: var(--t-caption);
+}
+.step.on .step-num {
+  background: rgba(255, 255, 255, 0.2);
+  color: var(--primary-text);
+}
+.step-footer {
+  position: sticky;
+  bottom: calc(var(--h-tabbar) + env(safe-area-inset-bottom));
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  margin-top: var(--s-4);
+  padding: var(--s-3) 0;
+  background: var(--bg);
+}
+.step-hint {
+  margin: var(--s-2) 0 0;
+  text-align: right;
+  font-size: var(--t-small);
+}
+
 /* ------------------------------------------------------------ inline links */
 
 .link {
