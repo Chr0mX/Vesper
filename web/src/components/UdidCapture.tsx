@@ -186,46 +186,51 @@ export function UdidCapture({ onReceived }: { onReceived: (udid: string, product
     );
   }
   return (
-    <Note title="Profile downloaded!" tone={status === 'failed' ? 'danger' : 'info'}>
-      <ol>
-        <li>Open the Settings app, tap Profile Downloaded (or go to General → VPN &amp; Device Management), then tap Install.</li>
-        <li>Your Device ID fills in by itself when you come back here.</li>
-      </ol>
-      <p className="muted">
-        Link, if it didn't open on its own: <code>{req.profileUrl}</code>
-      </p>
-      <div className="form-actions">
-        <Button
-          type="button"
-          onClick={() => {
-            void navigator.clipboard.writeText(req.profileUrl).then(() => toast('Link copied'), () => toast('Copy failed', 'danger'));
-          }}
-        >
-          <Icon name="copy" size={16} /> Copy link
-        </Button>
-        <Button type="button" variant="ghost" onClick={() => setReq(null)}>
-          Cancel
-        </Button>
+    <div className="udid-banner" role="status">
+      <div className="udid-banner-head">
+        <span className="udid-gear" aria-hidden>
+          <Icon name="settings" size={20} />
+        </span>
+        <div className="udid-banner-text">
+          <strong>Profile downloaded!</strong>
+          <p>Open the Settings app, tap Profile Downloaded (or go to General → VPN &amp; Device Management), then tap Install. Your Device ID will be filled in automatically when you return.</p>
+        </div>
       </div>
-      {status === 'expired' ? (
-        <p>
-          This request expired.{' '}
-          <button type="button" className="link" onClick={() => void begin()}>
-            Try automatic detection again
+      <div className="udid-banner-foot">
+        {status === 'expired' ? (
+          <span>
+            This request expired.{' '}
+            <button type="button" className="link" onClick={() => void begin()}>
+              Try again
+            </button>
+            , or{' '}
+            <button type="button" className="link" onClick={() => setManual(true)}>
+              enter it manually
+            </button>
+            .
+          </span>
+        ) : status === 'failed' ? (
+          <span>Lost contact with the server; still trying.</span>
+        ) : (
+          <span className="udid-waiting">
+            <span className="udid-dot" aria-hidden /> Waiting for the iPhone…
+          </span>
+        )}
+        <span className="udid-banner-actions">
+          <button
+            type="button"
+            className="link"
+            onClick={() => {
+              void navigator.clipboard.writeText(req.profileUrl).then(() => toast('Link copied'), () => toast('Copy failed', 'danger'));
+            }}
+          >
+            Copy link
           </button>
-          , or{' '}
-          <button type="button" className="link" onClick={() => setManual(true)}>
-            enter it manually
+          <button type="button" className="link" onClick={() => setReq(null)}>
+            Cancel
           </button>
-          .
-        </p>
-      ) : status === 'failed' ? (
-        <p>Lost contact with the server; still trying.</p>
-      ) : (
-        <p className="udid-waiting">
-          <span className="udid-dot" aria-hidden /> Waiting for the iPhone…
-        </p>
-      )}
-    </Note>
+        </span>
+      </div>
+    </div>
   );
 }
